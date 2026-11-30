@@ -348,14 +348,17 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
         <label>Detection limit, signal/noise ≥ <input type="number" id="oSnr" value="4.5" step="0.5" min="1"></label>
       </div>
       <div class="row">
-        <label>Ca I 610.27 ÷ 612.22 ratio <input type="number" id="oCa" value="0.334" step="0.001" min="0" max="2"></label>
+        <label>Ca I 610.27 ÷ 612.22 area ratio <input type="number" id="oCa" value="0.334" step="0.001" min="0" max="2"></label>
+        <label>Ca I 612.22 ÷ 616.22 area ratio, no self-absorption <input type="number" id="oCa616" value="0.607" step="0.001" min="0.1" max="2"></label>
+        <button class="mini" id="caStd">Use the selected sample as a lithium-free calcium standard</button>
         <label><input type="checkbox" id="oAuto" checked> estimate wavelength shift from strong Ca, Na, K, Mg lines</label>
         <label>Manual shift <input type="number" id="oShift" value="0" step="0.005"> nm</label>
       </div>
       <p class="small">Saturation: the ceiling is 16-bit (65,535 counts). Each grid location is already an average over its laser shots, so a line that clips on only some shots reads below the ceiling and cannot be caught here; if a line is flagged in any location, assume its neighbours in brightness are affected too. A peak is also flagged when it is above the warning level and flat-topped.</p>
       <p class="small">Measurement: the baseline under each line is a straight line through the medians of the pixels 0.35 to 1.2 nm away on either side (pixels near other known lines are left out). Area is the signal above that baseline summed over the area window; height is the highest pixel in the search window. Area is the default because a line only about two pixels wide changes height by over 10% as its centre moves between pixels. Signal/noise compares height with the scatter of the baseline pixels, which for an averaged spectrum mostly reflects nearby weak lines, so read it as how far the peak stands out, not as a formal statistical test. A line counts as detected when it is a centred local maximum and either its signal/noise reaches the limit, or it reaches 3 and its area is positive across the grid locations by at least the same limit in standard errors. On the map, single locations must reach the limit on their own.</p>
       <p class="small">Wavelength: the offset between expected and observed line positions differs across the spectrum, so each line is corrected using reference lines (Ca, Na, K, Mg, Ar) within 60 nm of it. Lines that clip are not used as references.</p>
-      <p class="small">610 nm: the Ca ratio is the theoretical area ratio of Ca I 610.27 to 612.22, which share an upper level. Self-absorption raises the true ratio, so when Ca I 612.22 ÷ 616.22 exceeds about 0.67 (optically thin value about 0.61; one handbook lists a value nearer 0.81, so this test may be conservative) the remainder at 610 is reported as an upper limit only. Replace the ratio with one measured on a lithium-free calcium standard when you have one.</p>
+      <p class="small">610 nm: the Ca ratio is the theoretical area ratio of Ca I 610.27 to 612.22, which share an upper level. Self-absorption raises the true ratio, so when Ca I 612.22 ÷ 616.22 exceeds about 0.67 (optically thin value about 0.61; one handbook lists a value nearer 0.81, so this test may be conservative) the remainder at 610 is reported as an upper limit only. To settle both ratios for this instrument, run a lithium-free calcium standard (dilute enough that its lines are not self-absorbed), select it in the table, and press the button above: it copies that sample\u2019s measured ratios into the two boxes.</p>
+      <p class="small" id="caStdMsg"></p>
       <p class="small">Normalising: no line here is a true internal standard. Argon tracks how bright the plasma was, not how much sample was ablated. Sodium, potassium and calcium lines belong to the sample and self-absorb; total emission includes clipped lines. Concentrations need matrix-matched standards.</p>
     </details>
   </section>
@@ -692,7 +695,7 @@ const LIBS = (() => {
   };
 
   function analyse(S, opt) {
-    opt = Object.assign({ hw: 0.15, ahw: 0.25, ceiling: 65535, warnFrac: 0.8, caRatio: CA_610_OVER_612, snrMin: 4.5, autoShift: true, manualShift: 0 }, opt);
+    opt = Object.assign({ hw: 0.15, ahw: 0.25, ceiling: 65535, warnFrac: 0.8, caRatio: CA_610_OVER_612, ca616: CA_612_OVER_616, snrMin: 4.5, autoShift: true, manualShift: 0 }, opt);
     const est = estimateShifts(S, opt);
     const shiftAt = opt.autoShift ? est.at : () => opt.manualShift;
     const lines = {};
@@ -709,7 +712,7 @@ const LIBS = (() => {
         // detected: a centred local maximum that either stands clear of the baseline scatter, or stands out modestly (3x)
         // while its area is consistently positive across the grid locations (mean area at least snrMin standard errors above zero)
         detected: m.isMax && Math.abs(m.cen - c) <= opt.hw && (m.snr >= opt.snrMin || (m.snr >= 3 && sa.n >= 5 && sa.mean / sa.sem >= opt.snrMin)),
-        areaSem: sa.sem,
+        areaSem: sa.sem, noiseRms: Math.sqrt(per.reduce((a, p) => a + p.noise * p.noise, 0) / per.length),
         sat: rawMax >= opt.ceiling * 0.98 || (flatMax >= 4 && rawMax >= opt.ceiling * opt.warnFrac) ? 'saturated' : rawMax >= opt.ceiling * opt.warnFrac ? 'near' : 'ok' });
     }
     // whole-spectrum saturation scan
@@ -731,7 +734,7 @@ const LIBS = (() => {
       const excess = blend.area - caPred;
       const caShare = blend.area > 0 ? Math.min(1, caPred / blend.area) : NaN;
       const r612_616 = ca616 && ca616.area > 0 ? ca612.area / ca616.area : NaN;
-      const selfAbs = r612_616 > CA_612_OVER_616 * 1.1;
+      const selfAbs = r612_616 > opt.ca616 * 1.1;
       const li670ok = !!(li670 && li670.detected);
       const implausible = excess > 0 && excess > 0.5 * Math.max(0, li670 ? li670.area : 0);   // thin Li 610.36 is well under half of Li 670.78
       let verdict;
@@ -740,7 +743,7 @@ const LIBS = (() => {
       else if (selfAbs || implausible) verdict = 'upper';
       else if (caShare >= 0.2) verdict = 'mixed';
       else verdict = 'li';
-      b = { net: blend.net, area: blend.area, snr: blend.snr, raw: blend.raw, cen: blend.cen - sMid, caPred, excess, excessSd: st.sd, excessSem: st.sem, caShare, verdict, r612_616, selfAbs, implausible };
+      b = { net: blend.net, area: blend.area, snr: blend.snr, raw: blend.raw, cen: blend.cen - sMid, caPred, excess, excessSd: st.sd, excessSem: st.sem, caShare, verdict, r612_616, r610_612: ca612.area > 0 ? blend.area / ca612.area : NaN, selfAbs, implausible };
     }
     return { shift: shiftAt(670.784), shiftAt, shiftRefs: est.refs, shiftN: est.refs.length, shiftAuto: opt.autoShift && est.refs.length >= 1, lines, blend610: b, gmax, gwl, nSat, nNear,
       sat: nSat ? 'saturated' : nNear ? 'near' : 'ok', opt };
@@ -796,7 +799,13 @@ const linfit = (pts) => {   // least squares y = m x + b
   const mx = pts.reduce((a, p) => a + p.x, 0) / n, my = pts.reduce((a, p) => a + p.y, 0) / n;
   let sxx = 0, sxy = 0, syy = 0; for (const p of pts) { sxx += (p.x - mx) ** 2; sxy += (p.x - mx) * (p.y - my); syy += (p.y - my) ** 2; }
   if (!(sxx > 0)) return null; const m = sxy / sxx;
-  return { m, b: my - m * mx, r2: syy > 0 ? sxy * sxy / (sxx * syy) : NaN, n, x0: Math.min(...pts.map(p => p.x)), x1: Math.max(...pts.map(p => p.x)) };
+  return { m, b: my - m * mx, r2: syy > 0 ? sxy * sxy / (sxx * syy) : NaN, n, x0: Math.min(...pts.map(p => p.x)), x1: Math.max(...pts.map(p => p.x)), mx, my, sxx, sxy, syy };
+};
+// Deming regression: both axes are noisy. delta = (error variance in y) / (error variance in x).
+const deming = (pts, delta) => {
+  const f = linfit(pts); if (!f || !(delta > 0) || !isFinite(delta) || !f.sxy) return null;
+  const u = f.syy - delta * f.sxx, m = (u + Math.sqrt(u * u + 4 * delta * f.sxy * f.sxy)) / (2 * f.sxy);
+  return Object.assign({}, f, { m, b: f.my - m * f.mx, ols: f.m });
 };
 
 const samples = [];       // {id, name, fileName, tdms, S, A, slot, example}
@@ -807,7 +816,7 @@ $('mNorm').innerHTML = NORMS.map(n => `<option value="${n[0]}">${n[1]}</option>`
 /* ---------- settings ---------- */
 function opts() {
   return { ceiling: +$('oCeil').value || 65535, warnFrac: (+$('oWarn').value || 80) / 100, hw: +$('oHw').value || 0.15, ahw: +$('oAhw').value || 0.25,
-    snrMin: +$('oSnr').value || 4.5, caRatio: +$('oCa').value || 0, autoShift: $('oAuto').checked, manualShift: +$('oShift').value || 0 };
+    snrMin: +$('oSnr').value || 4.5, caRatio: +$('oCa').value || 0, ca616: +$('oCa616').value || 0.607, autoShift: $('oAuto').checked, manualShift: +$('oShift').value || 0 };
 }
 const breathe = () => new Promise(r => setTimeout(r, 0));   // let the page repaint between files
 const busy = (t) => { $('msg').style.color = 'var(--ink2)'; $('msg').textContent = t; };
@@ -821,7 +830,16 @@ async function reanalyse() {
   }
   idle(); render();
 }
-['oCeil', 'oWarn', 'oHw', 'oAhw', 'oSnr', 'oCa', 'oAuto', 'oShift'].forEach(id => $(id).addEventListener('change', reanalyse));
+['oCeil', 'oWarn', 'oHw', 'oAhw', 'oSnr', 'oCa', 'oCa616', 'oAuto', 'oShift'].forEach(id => $(id).addEventListener('change', reanalyse));
+
+$('caStd').onclick = () => {
+  const s = samples.find(x => x.id === selected), b = s && s.A.blend610;
+  if (!b || !isFinite(b.r610_612) || !isFinite(b.r612_616) || !s.A.lines.Ca612.detected) { $('caStdMsg').textContent = 'The selected sample has no measurable calcium triplet, so it cannot serve as a calcium standard.'; return; }
+  const sat = ['Ca612', 'Ca616'].some(k => s.A.lines[k].sat !== 'ok');
+  $('oCa').value = b.r610_612.toFixed(3); $('oCa616').value = b.r612_616.toFixed(3);
+  $('caStdMsg').textContent = `Ratios set from ${s.name}: 610 ÷ 612 = ${b.r610_612.toFixed(3)}, 612 ÷ 616 = ${b.r612_616.toFixed(3)}.` + (sat ? ' Its calcium lines are near the detector ceiling, so these ratios are unreliable: use a weaker standard.' : '') + ' They apply in this browser until the page is reloaded; note them down to reuse.';
+  reanalyse();
+};
 
 /* ---------- loading ---------- */
 function addBuffer(buf, fileName, example) {
@@ -918,6 +936,9 @@ function render() {
   const M = samples.map(metric);
   const refV = $('mRel').value === 'max' ? Math.max(...M.map(m => m.v).filter(isFinite), 0) : (M[samples.findIndex(s => String(s.id) === $('mRel').value)] || {}).v;
   const cal = activeCal();
+  const refI = $('mRel').value === 'max' ? M.findIndex(m => m.v === refV) : samples.findIndex(s => String(s.id) === $('mRel').value), refM = M[refI];
+  const isRef = (i) => i === refI;
+  const relCi = (m) => Math.abs(m.v / refV) * Math.sqrt((m.ci / m.v) ** 2 + (refM ? (refM.ci / refM.v) ** 2 : 0));   // ratio to the reference: both uncertainties count
   const scaleMax = Math.max(...M.map(m => (m.v + m.sd) / refV).filter(isFinite), 1);
 
   let h = `<thead><tr><th class="l" rowspan="2">Sample</th><th rowspan="2">Grid<br>locations</th>
@@ -932,7 +953,7 @@ function render() {
       <td class="l nm"><span class="chip" style="background:var(--s${s.slot})"></span><span class="name">${esc(s.name)}</span>${s.example ? '<span class="eg">example</span>' : ''}</td>
       <td>${s.S.locs.length}</td>
       <td class="gl">${sig(m.v)} <span class="pm">± ${sig(m.ci, 2)}</span></td><td>${sig(m.sp.med)} <span class="pm">(${sig(m.sp.q1, 2)} to ${sig(m.sp.q3, 2)})</span></td><td>${l ? fmt(l.snr, 1) : '–'}</td><td class="l">${liStatus(s)}</td>
-      <td>${isFinite(rel) ? fmt(rel * 100, 0) + '%' : '–'}</td>
+      <td>${isFinite(rel) ? fmt(rel * 100, 0) + '%' + (isRef(i) ? ' <span class="pm">(reference)</span>' : ` <span class="pm">± ${fmt(relCi(m) * 100, 0)}</span>`) : '–'}</td>
       <td class="l"><span class="bar" title="${esc(s.name)}: ${isFinite(rel) ? fmt(rel * 100, 0) : '–'}% ± ${fmt(m.sd / refV * 100, 0)}"><i style="width:${w}%;background:var(--s${s.slot})"></i>${m.sd > 0 && isFinite(rel) ? `<b style="left:${e0}%;width:${Math.max(0, e1 - e0)}%"></b>` : ''}</span></td>
       ${cal ? `<td>${sig((m.v - cal.intercept) / cal.slope)}</td>` : ''}
       <td class="gl">${b ? fmt(b.net) : '–'}</td><td>${b && isFinite(b.caShare) ? fmt(b.caShare * 100, 0) + '%' : '–'}</td><td>${b && b.verdict !== 'none' ? b.cen.toFixed(2) + ' nm' : '–'}</td><td class="l">${b ? pill(...V610[b.verdict]) : '–'}</td>
@@ -941,7 +962,7 @@ function render() {
   });
   if (!samples.length) h += `<tr><td class="l" colspan="17">No files loaded yet.</td></tr>`;
   $('sumTable').innerHTML = h + '</tbody>';
-  let note = 'The value comes from the mean spectrum of each sample. ± is the 95% confidence interval of that mean (1.96 × standard deviation over locations ÷ √number of locations): use it to judge whether two samples differ. It assumes locations are independent, so treat it as a lower bound if neighbouring spots sample the same grains. The spread column describes heterogeneity within the sample: the median location and the range holding the middle half of locations. Click a row to inspect that sample below.';
+  let note = 'The value comes from the mean spectrum of each sample. ± is the 95% confidence interval of that mean (1.96 × standard deviation over locations ÷ √number of locations): use it to judge whether two samples differ. It assumes locations are independent, so treat it as a lower bound if neighbouring spots sample the same grains. The spread column describes heterogeneity within the sample: the median location and the range holding the middle half of locations. The ± beside each relative % also includes the reference sample\u2019s uncertainty, which is what matters when asking whether a sample differs from the reference; the bars and the plot show each sample\u2019s own interval. Click a row to inspect that sample below.';
   if (M.some(m => m.normSat)) note += ' The argon line is near or at the detector ceiling in at least one sample, so dividing by it is unreliable there.';
   if (cal && cal.key !== metricKey()) note += ` The calibration “${cal.name}” was defined for ${cal.metric}, which is not the measure now selected.`;
   if (samples.length === 1) note += ' With one sample loaded, relative abundance is 100% by definition: add more files to compare.';
@@ -970,7 +991,7 @@ function verdictText(s) {
     if (b.verdict === 'mixed') t += `Calcium and lithium both contribute; the part not explained by calcium is ${sig(b.excess, 3)} ± ${sig(1.96 * b.excessSem, 2)} counts·nm. `;
     if (b.verdict === 'li') t += `Calcium contributes little; the peak is mostly Li I 610.36. `;
     if (b.verdict === 'upper') t += `The ${sig(b.excess, 3)} counts·nm not explained by calcium is only an upper limit on lithium` +
-      (b.selfAbs ? `: Ca I 612.22 ÷ 616.22 is ${b.r612_616.toFixed(2)} against about ${LIBS.CA_612_OVER_616.toFixed(2)} for an optically thin plasma, so the calcium lines are self-absorbed and the calcium prediction is too low` : '') +
+      (b.selfAbs ? `: Ca I 612.22 ÷ 616.22 is ${b.r612_616.toFixed(2)} against about ${A.opt.ca616.toFixed(2)} for an optically thin plasma, so the calcium lines are self-absorbed and the calcium prediction is too low` : '') +
       (b.implausible ? `${b.selfAbs ? '; it is also' : ': it is'} more than half the area of Li I 670.78, which lithium alone could not produce` : '') + '. ';
     else if (b.selfAbs && b.verdict === 'ca') t += `The calcium lines also show self-absorption (612.22 ÷ 616.22 = ${b.r612_616.toFixed(2)}), so any remainder here is not evidence of lithium. `;
   }
@@ -1440,7 +1461,8 @@ function drawScatter() {
     const dv = (q, i) => ar ? q[key] / ar.per[i][key] : q[key];
     const locs = m.per.map((q, i) => ({ x: dv(q, i), y: dv(li.per[i], i), name: s.S.locs[i].name })), n = locs.length;
     const sx = LIBS.stats(locs.map(q => q.x)), sy = LIBS.stats(locs.map(q => q.y));
-    data.push({ s, x: ar ? m[key] / ar[key] : m[key], y: ar ? li[key] / ar[key] : li[key], sx: n > 1 ? 1.96 * sx.sem : 0, sy: n > 1 ? 1.96 * sy.sem : 0, locs });
+    data.push({ s, x: ar ? m[key] / ar[key] : m[key], y: ar ? li[key] / ar[key] : li[key], sx: n > 1 ? 1.96 * sx.sem : 0, sy: n > 1 ? 1.96 * sy.sem : 0, locs,
+      delta: (li.noiseRms / m.noiseRms) ** 2 });   // error-variance ratio from the two lines' baseline noise
   }
   if (!data.length) { ctx.fillText('These lines are outside the measured range.', W / 2, H / 2); return; }
   let xa = 0, xb = 0, ya = 0, yb = 0;
@@ -1473,19 +1495,20 @@ function drawScatter() {
   }
   canvas._label = L.label;
   if ($('scFit').checked) {
-    const fits = data.map(d => ({ d, f: linfit(d.locs.filter(q => isFinite(q.x) && isFinite(q.y))) }));
-    const all = data.length >= 3 ? linfit(data.map(d => ({ x: d.x, y: d.y }))) : null;
+    const fits = data.map(d => ({ d, f: deming(d.locs.filter(q => isFinite(q.x) && isFinite(q.y)), d.delta) }));
+    const vx = data.reduce((a, d) => a + d.sx * d.sx, 0), vy = data.reduce((a, d) => a + d.sy * d.sy, 0);   // across samples the errors are the confidence intervals
+    const all = data.length >= 3 ? deming(data.map(d => ({ x: d.x, y: d.y })), vx > 0 ? vy / vx : NaN) : null;
     ctx.save(); ctx.beginPath(); ctx.rect(P.l, P.t, W - P.l - P.r, H - P.t - P.b); ctx.clip();
     for (const { d, f } of fits) if (f) { ctx.strokeStyle = css('--s' + d.s.slot); ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(X(f.x0), Y(f.m * f.x0 + f.b)); ctx.lineTo(X(f.x1), Y(f.m * f.x1 + f.b)); ctx.stroke(); }
     if (all) { ctx.strokeStyle = css('--ink'); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X(all.x0), Y(all.m * all.x0 + all.b)); ctx.lineTo(X(all.x1), Y(all.m * all.x1 + all.b)); ctx.stroke(); ctx.setLineDash([]); }
     ctx.restore();
-    const row = (name, chip, f) => `<tr><td class="l nm">${chip}${esc(name)}</td>${f ? `<td>${f.n}</td><td>${sig(f.m, 3)}</td><td>${sig(f.b, 3)}</td><td>${isFinite(f.r2) ? f.r2.toFixed(2) : '–'}</td>` : '<td colspan="4" class="l"><span class="nd">too few points, or no spread in x</span></td>'}</tr>`;
-    $('scFitTable').innerHTML = `<thead><tr><th class="l">Fit of Li I 670.78 against ${esc(L.label)}</th><th>points</th><th>slope</th><th>intercept</th><th>r²</th></tr></thead><tbody>` +
+    const row = (name, chip, f) => `<tr><td class="l nm">${chip}${esc(name)}</td>${f ? `<td>${f.n}</td><td>${sig(f.m, 3)}</td><td>${sig(f.ols, 3)}</td><td>${sig(f.b, 3)}</td><td>${isFinite(f.r2) ? f.r2.toFixed(2) : '–'}</td>` : '<td colspan="5" class="l"><span class="nd">too few points, or no spread in x</span></td>'}</tr>`;
+    $('scFitTable').innerHTML = `<thead><tr><th class="l">Fit of Li I 670.78 against ${esc(L.label)}</th><th>points</th><th>slope<br>(both axes noisy)</th><th>slope<br>(ordinary)</th><th>intercept</th><th>r²</th></tr></thead><tbody>` +
       fits.map(({ d, f }) => row(d.s.name + ' (grid locations)', `<span class="chip" style="background:var(--s${d.s.slot})"></span>`, f)).join('') +
       (data.length >= 3 ? row('All sample means (dashed)', '', all) : '') + '</tbody>';
     $('scFitWrap').classList.remove('hide');
     $('scFitNote').textContent = 'Read the per-sample fits with care. Within one sample every line brightens and dims together from shot to shot, so a positive slope and a high r² appear even when the two elements are unrelated' +
-      (useAr ? '; dividing by argon, as chosen above, removes part of that.' : '. Choose "divided by Ar I 811.53" above to remove part of that.') + ' Both axes are noisy, which makes ordinary least-squares slopes too shallow. The dashed fit across sample means is the one that speaks to composition.';
+      (useAr ? '; dividing by argon, as chosen above, removes part of that.' : '. Choose "divided by Ar I 811.53" above to remove part of that.') + ' The lines drawn are Deming fits, which allow for noise on both axes (noise ratio taken from each line\u2019s baseline scatter for the per-sample fits, and from the confidence intervals for the dashed fit across sample means); the ordinary least-squares slope is listed for comparison and is biased shallow. The dashed fit across sample means is the one that speaks to composition.';
   }
 }
 (() => {
@@ -1565,7 +1588,7 @@ const MAP = (() => {
     const px = Math.sqrt(Math.abs(L.M.a * L.M.e - L.M.b * L.M.d)) * 1000;
     if (L.reg.mode === 'scale') return `${sig(px, 3)} µm per pixel, corner at ${sig(L.reg.x0, 6)}, ${sig(L.reg.y0, 6)} mm`;
     const n = L.reg.pts.filter(p => isFinite(p.X) && isFinite(p.Y)).length, res = residual(L.reg, L.M);
-    return `${n} points, ${sig(px, 3)} µm per pixel` + (isFinite(res) ? `, points agree to ${sig(res, 2)} µm` : '');
+    return `${n} points, ${sig(px, 3)} µm per pixel` + (isFinite(res) ? `, points agree to ${res < 0.1 ? 'better than 0.1' : sig(res, 2)} µm` : '');
   }
 
   /* ----- loading layers ----- */
@@ -1665,7 +1688,14 @@ const MAP = (() => {
   function updateReg() {
     const L = cur(); if (!L) return; L.M = computeM(L.reg);
     regs[L.name] = { mode: L.reg.mode, dir: L.reg.dir, um: L.reg.um, x0: L.reg.x0, y0: L.reg.y0, rot: L.reg.rot, pts: L.reg.pts }; keep('libs-map-regs', regs);
-    $('regFit').textContent = L.M ? 'Registered: ' + describeReg(L) + '.' : (L.reg.mode === 'scale' ? 'Enter the pixel size and the stage position of the top-left corner.' : 'Add at least two points with stage X and Y.');
+    const np = L.reg.pts.filter(p => isFinite(p.X) && isFinite(p.Y)).length;
+    let yNote = '';
+    if (L.M && L.reg.mode === 'points' && np >= 3) {   // three points fix the orientation: read it off the fit
+      const d = L.M.a * L.M.e - L.M.b * L.M.d > 0 ? 'down' : 'up';
+      if (d !== L.reg.dir) { L.reg.dir = d; $('rgDir').value = d; regs[L.name].dir = d; keep('libs-map-regs', regs); yNote = ` The points show that stage Y increases ${d}ward on this image, so that setting was changed to match.`; }
+    } else if (L.M) yNote = L.reg.mode === 'points' ? ' Two points cannot show whether the image is flipped: if the Y direction above is wrong, everything away from the line between them lands in the wrong place (millimetres off). Add a third point that is not in line with the first two to check it.'
+      : ' This method relies on the Y direction above being right; check it against a feature you recognise, such as a row of laser craters.';
+    $('regFit').textContent = L.M ? 'Registered: ' + describeReg(L) + '.' + yNote : (L.reg.mode === 'scale' ? 'Enter the pixel size and the stage position of the top-left corner.' : 'Add at least two points with stage X and Y.');
     renderLayers(); draw();
   }
   document.querySelectorAll('input[name="regMode"]').forEach(x => x.addEventListener('change', () => { cur().reg.mode = x.value; showMode(); }));
