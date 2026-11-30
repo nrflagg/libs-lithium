@@ -26,7 +26,7 @@ What it does:
 
 Notes:
 
-- Sample-value CSV: first column is the sample (file) name, then one column per value, e.g. `sample,time (h),pH,salinity (g/L)` or `sample,depth (cm)`. Drop it on the page with the `.tdms` files. Depths in mm, cm or m are converted to the page's depth unit.
+- Sample-value CSV: first column is the sample (file) name, then one column per value, e.g. `sample,time (days),pH,salinity (g/L)` or `sample,depth (cm)`. Drop it on the page with the `.tdms` files. Depths in mm, cm or m are converted to the page's depth unit.
 - Results are relative intensities for comparing similar samples. They are not concentrations until calibration standards are added.
 - The detector ceiling defaults to 65,535 counts; change it under Analysis settings if your spectrometer differs.
 - Line wavelengths are air wavelengths in nm and are listed in the `LINES` table near the top of the script in `index.html`.

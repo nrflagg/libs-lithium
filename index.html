@@ -139,7 +139,7 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
 <body>
 <main>
   <div class="head">
-    <h1>LIBS Lithium Comparison</h1>
+    <div class="row" style="justify-content:space-between"><h1>LIBS Lithium Comparison</h1><button id="themeBtn" class="mini" aria-label="Switch between light and dark mode">Dark mode</button></div>
     <p class="sub">Converts LIBS <code>.tdms</code> files to CSV in your browser, then measures the lithium lines in each sample, checks them for calcium overlap and detector saturation, and ranks the samples against one another. Files are read locally and never leave this page.</p>
   </div>
 
@@ -214,6 +214,7 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
       <label id="relSortL">Order <select id="relSort"><option value="load">as loaded</option><option value="desc">highest first</option><option value="name">by name</option></select></label>
       <label><input type="checkbox" id="relLocs" checked> show each grid location</label>
       <label id="relLineL"><input type="checkbox" id="relLine"> <span id="relLineT">connect points in x order</span></label>
+      <label id="relFitL"><input type="checkbox" id="relFit"> fit a line through the samples</label>
     </div>
     <div class="plot wide" id="relPlot"><h3 id="relHead">Relative lithium by sample</h3><canvas id="pRel" style="cursor:default"></canvas><div class="tip"></div></div>
     <p class="small" id="relNote">Large markers are sample means with ± one standard deviation across grid locations; small dots are individual locations, spread sideways so they don't overlap. Hollow markers mean Li I 670.78 was not detected above noise in that sample.</p>
@@ -237,8 +238,10 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
     <div class="row">
       <label>Plot Li I 670.78 against <select id="scEl"></select></label>
       <label><input type="checkbox" id="scLocs" checked> show each grid location</label>
+      <label><input type="checkbox" id="scFit" checked> fit a line for each sample</label>
     </div>
     <div class="plot wide"><h3 id="scHead">Lithium against another element</h3><canvas id="pSc" style="cursor:default"></canvas><div class="tip"></div></div>
+    <div class="tablewrap" id="scFitWrap"><table id="scFitTable"></table></div>
     <p class="small">Large markers are sample means with ± one standard deviation across grid locations; small dots are individual locations. Both axes are peak heights above baseline, in counts.</p>
   </section>
 
@@ -318,7 +321,7 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
     <h2>Full spectrum</h2>
     <div class="row">
       <label>Sample <select id="selSample"></select></label>
-      <label><input type="checkbox" id="showLocs"> show each grid location of this sample</label>
+      <label><input type="checkbox" id="showLocs"> show grid locations of this sample (up to 40)</label>
       <label><input type="checkbox" id="logY"> log scale</label>
       <span class="row" style="gap:6px"><span class="small">Go to</span>
         <button class="mini" data-z="186,1052">all</button><button class="mini" data-z="668.8,672.8">Li 670.8</button><button class="mini" data-z="609,617.5">610 triplet</button><button class="mini" data-z="810,815">Li 812.6</button><button class="mini" data-z="458.5,462">Li 460.3</button><button class="mini" data-z="391,398.5">Ca II H&amp;K</button>
@@ -434,7 +437,7 @@ const LIBS = (() => {
         for (let c = 0; c < nChunks; c++) {
           if (inter) {
             const n = active[0].idx.n;
-            const outs = active.map(() => new Array(n));
+            const outs = active.map(() => new Float64Array(n));
             for (let r = 0; r < n; r++) active.forEach((o, j) => { outs[j][r] = num(dv, q, o.dtype, le); q += T_SIZE[o.dtype]; });
             active.forEach((o, j) => o.chunks.push(outs[j]));
           } else {
@@ -445,8 +448,9 @@ const LIBS = (() => {
                 for (let r = 0; r < n; r++) { const e = dv.getUint32(q + 4 * r, le); out[r] = utf8.decode(u8.subarray(s0 + prev, s0 + e)); prev = e; }
                 o.chunks.push(out); q += o.idx.bytes;
               } else {
-                const out = new Array(n), sz = T_SIZE[o.dtype];
-                for (let r = 0; r < n; r++) out[r] = num(dv, q + r * sz, o.dtype, le);
+                const sz = T_SIZE[o.dtype]; let out;
+                if (o.dtype === 9 && le) out = new Float32Array(buf.slice(q, q + n * 4));   // the usual case: copy the block straight out
+                else { out = new Float64Array(n); for (let r = 0; r < n; r++) out[r] = num(dv, q + r * sz, o.dtype, le); }
                 o.chunks.push(out); q += n * sz;
               }
             }
@@ -462,10 +466,16 @@ const LIBS = (() => {
       const parts = [...o.path.matchAll(/'((?:[^']|'')*)'/g)].map(m => m[1].replace(/''/g, "'"));
       if (o.path === '/') fileProps = o.props;
       if (parts.length === 2 && o.dtype !== null)
-        channels.push({ path: o.path, group: parts[0], name: parts[1], isString: o.dtype === 0x20, isFloat32: o.dtype === 9 || o.dtype === 0x19, data: [].concat(...o.chunks), props: o.props });
+        channels.push({ path: o.path, group: parts[0], name: parts[1], isString: o.dtype === 0x20, isFloat32: o.dtype === 9 || o.dtype === 0x19, data: joinChunks(o.chunks, o.dtype === 0x20), props: o.props });
     }
     if (!channels.length) throw new Error('The file contains no data channels.');
     return { props: fileProps, channels };
+  }
+  function joinChunks(chunks, isString) {
+    if (isString) return [].concat(...chunks);
+    if (chunks.length === 1) return chunks[0];
+    const n = chunks.reduce((a, c) => a + c.length, 0), out = chunks.every(c => c instanceof Float32Array) ? new Float32Array(n) : new Float64Array(n);
+    let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; } return out;
   }
   function num(dv, p, t, le) {
     switch (t) {
@@ -507,7 +517,7 @@ const LIBS = (() => {
       const vals = dataCh.map(c => c.data[i]);
       settings.push({ name: L[i].replace(/^'/, ''), value: vals[0], varies: vals.some(v => v !== vals[0]), values: vals });
     }
-    const locs = dataCh.map(c => ({ name: c.name, y: Float64Array.from(c.data.slice(start, start + wl.length)) }));
+    const locs = dataCh.map(c => ({ name: c.name, y: c.data.subarray(start, start + wl.length) }));   // a view, not a copy
     const mean = new Float64Array(wl.length);
     for (const l of locs) for (let i = 0; i < wl.length; i++) mean[i] += l.y[i] / locs.length;
     return { name: (fileName || tdms.props.name || 'sample').replace(/\.tdms$/i, ''), fileName, wl, locs, mean, settings };
@@ -574,19 +584,30 @@ const LIBS = (() => {
      base    = median of the flanking pixels (0.4 to 1.2 nm either side)
      noise   = robust SD (1.4826 x MAD) of the same flanking pixels
      net     = peak - base ;  area = sum(net) x pixel width over +/- hw */
-  function measure(wl, y, center, opt) {
+  // Which pixels a line uses depends only on the wavelength axis, so work it out once per line
+  // and reuse it for every grid location.
+  function planFor(wl, center, opt) {
     const hw = opt.hw, i0 = lowerBound(wl, center - hw), i1 = lowerBound(wl, center + hw);
     if (i1 <= i0 || i0 < 2 || i1 > wl.length - 2) return null;
-    let im = i0; for (let i = i0; i < i1; i++) if (y[i] > y[im]) im = i;
-    const fl = [], ex = opt.exclude || [];
+    const idx = [], ex = opt.exclude || [];
     const a0 = lowerBound(wl, center - 1.2), b1 = lowerBound(wl, center + 1.2);
     for (let i = a0; i < b1; i++) {
       if (Math.abs(wl[i] - center) < 0.35) continue;
       let near = false; for (const e of ex) if (Math.abs(wl[i] - e) < 0.4 && Math.abs(e - center) > 0.3) { near = true; break; }
-      if (!near) fl.push(y[i]);
+      if (!near) idx.push(i);
     }
-    if (fl.length < 4) return null;
-    const base = median(fl), noise = 1.4826 * median(fl.map(v => Math.abs(v - base))) || 1e-9;
+    if (idx.length < 4) return null;
+    return { wl, i0, i1, idx: Int32Array.from(idx), buf: new Float64Array(idx.length) };
+  }
+  function medianInPlace(a) { a.sort(); const n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; }
+  function measure(wl, y, center, opt) { const p = planFor(wl, center, opt); return p ? measureP(y, p) : null; }
+  function measureP(y, plan) {
+    const { wl, i0, i1, idx, buf } = plan;
+    let im = i0; for (let i = i0; i < i1; i++) if (y[i] > y[im]) im = i;
+    for (let k = 0; k < idx.length; k++) buf[k] = y[idx[k]];
+    const base = medianInPlace(buf);
+    for (let k = 0; k < idx.length; k++) buf[k] = Math.abs(y[idx[k]] - base);
+    const noise = 1.4826 * medianInPlace(buf) || 1e-9;
     const net = y[im] - base;
     let area = 0; for (let i = i0; i < i1; i++) area += (y[i] - base) * (wl[Math.min(i + 1, wl.length - 1)] - wl[i]);
     // sub-pixel centre from a parabola through the top three pixels
@@ -617,9 +638,10 @@ const LIBS = (() => {
     opt.exclude = LINES.map(L => L.wl + shift);
     for (const L of LINES) {
       const c = L.wl + shift;
-      const m = measure(S.wl, S.mean, c, opt);
-      if (!m) { lines[L.id] = null; continue; }
-      const per = S.locs.map(l => measure(S.wl, l.y, c, opt));
+      const plan = planFor(S.wl, c, opt);
+      if (!plan) { lines[L.id] = null; continue; }
+      const m = measureP(S.mean, plan);
+      const per = S.locs.map(l => measureP(l.y, plan));
       const nets = per.map(p => p.net), mu = nets.reduce((a, b) => a + b, 0) / nets.length;
       const sd = nets.length > 1 ? Math.sqrt(nets.reduce((a, b) => a + (b - mu) ** 2, 0) / (nets.length - 1)) : 0;
       const rawMax = Math.max(...per.map(p => p.raw)), flatMax = Math.max(...per.map(p => p.flat));
@@ -644,10 +666,8 @@ const LIBS = (() => {
     let b = null;
     if (blend && ca612) {
       const caPred = Math.max(0, ca612.net) * opt.caRatio;
-      const per = S.locs.map(l => {
-        const mb = measure(S.wl, l.y, cMid, bo), mc = measure(S.wl, l.y, 612.222 + shift, opt);
-        return mb.net - Math.max(0, mc.net) * opt.caRatio;
-      });
+      const bPlan = planFor(S.wl, cMid, bo);
+      const per = S.locs.map((l, i) => measureP(l.y, bPlan).net - Math.max(0, ca612.per[i].net) * opt.caRatio);
       const mu = per.reduce((a, c) => a + c, 0) / per.length;
       const sd = per.length > 1 ? Math.sqrt(per.reduce((a, c) => a + (c - mu) ** 2, 0) / (per.length - 1)) : 0;
       const excess = blend.net - caPred;
@@ -688,7 +708,7 @@ const LIBS = (() => {
     return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
   }
 
-  return { readTdms, tdmsToCsv, toSpectra, analyse, measure, LINES, CA_610_OVER_612, CA_612_OVER_616, toCsvRows, zip, lowerBound };
+  return { readTdms, tdmsToCsv, toSpectra, analyse, measure, planFor, measureP, LINES, CA_610_OVER_612, CA_612_OVER_616, toCsvRows, zip, lowerBound };
 })();
 if (typeof module !== 'undefined') module.exports = LIBS;
 
@@ -700,7 +720,23 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt = (v, d = 0) => !isFinite(v) ? '–' : v.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
 const sig = (v, n = 3) => !isFinite(v) ? '–' : (v === 0 ? '0' : Number(v.toPrecision(n)).toLocaleString('en-US', { maximumSignificantDigits: n }));
-const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const cssCache = {};
+const css = (name) => cssCache[name] ?? (cssCache[name] = getComputedStyle(document.documentElement).getPropertyValue(name).trim());
+const clearCss = () => { for (const k in cssCache) delete cssCache[k]; };
+new MutationObserver(clearCss).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });   // registered first, so later redraws see fresh colours
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', clearCss);
+const isDark = () => { const d = document.documentElement.dataset.theme; return d ? d === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
+function showTheme() { $('themeBtn').textContent = isDark() ? 'Light mode' : 'Dark mode'; }
+try { const t = localStorage.getItem('libs-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
+$('themeBtn').onclick = () => { const t = isDark() ? 'light' : 'dark'; document.documentElement.dataset.theme = t; try { localStorage.setItem('libs-theme', t); } catch (e) {} showTheme(); };
+showTheme();
+const linfit = (pts) => {   // least squares y = m x + b
+  const n = pts.length; if (n < 3) return null;
+  const mx = pts.reduce((a, p) => a + p.x, 0) / n, my = pts.reduce((a, p) => a + p.y, 0) / n;
+  let sxx = 0, sxy = 0, syy = 0; for (const p of pts) { sxx += (p.x - mx) ** 2; sxy += (p.x - mx) * (p.y - my); syy += (p.y - my) ** 2; }
+  if (!(sxx > 0)) return null; const m = sxy / sxx;
+  return { m, b: my - m * mx, r2: syy > 0 ? sxy * sxy / (sxx * syy) : NaN, n, x0: Math.min(...pts.map(p => p.x)), x1: Math.max(...pts.map(p => p.x)) };
+};
 
 const samples = [];       // {id, name, fileName, tdms, S, A, slot, example}
 let nextId = 1, selected = null;
@@ -712,7 +748,18 @@ function opts() {
   return { ceiling: +$('oCeil').value || 65535, warnFrac: (+$('oWarn').value || 80) / 100, hw: +$('oHw').value || 0.15,
     snrMin: +$('oSnr').value || 3, caRatio: +$('oCa').value || 0, autoShift: $('oAuto').checked, manualShift: +$('oShift').value || 0 };
 }
-function reanalyse() { for (const s of samples) s.A = LIBS.analyse(s.S, opts()); render(); }
+const breathe = () => new Promise(r => setTimeout(r, 0));   // let the page repaint between files
+const busy = (t) => { $('msg').style.color = 'var(--ink2)'; $('msg').textContent = t; };
+const idle = () => { $('msg').style.color = ''; $('msg').textContent = ''; };
+let reRun = 0;
+async function reanalyse() {
+  const run = ++reRun, o = opts();
+  for (let i = 0; i < samples.length; i++) {
+    if (samples.length > 3) { busy(`Re-measuring sample ${i + 1} of ${samples.length}…`); await breathe(); if (run !== reRun) return; }
+    samples[i].A = LIBS.analyse(samples[i].S, o);
+  }
+  idle(); render();
+}
 ['oCeil', 'oWarn', 'oHw', 'oSnr', 'oCa', 'oAuto', 'oShift'].forEach(id => $(id).addEventListener('change', reanalyse));
 
 /* ---------- loading ---------- */
@@ -728,11 +775,12 @@ async function addFiles(all) {
   if (samples.some(s => s.example) && files.length) { const i = samples.findIndex(s => s.example); if (selected === samples[i].id) selected = null; samples.splice(i, 1); }
   const added = [];
   for (const f of files) {
+    busy(`Reading file ${files.indexOf(f) + 1} of ${files.length}: ${f.name}…`); await breathe();
     try { addBuffer(await f.arrayBuffer(), f.name, false); added.push(samples[samples.length - 1]); }
     catch (e) { errs.push(f.name + ': ' + e.message); }
   }
   if (!selected && samples.length) selected = samples[0].id;
-  if (errs.length) $('msg').textContent = errs.join('  ');
+  idle(); if (errs.length) $('msg').textContent = errs.join('  ');
   render(); if (added.length) MAP.refit();
   // Ask for sample values unless a CSV in the same drop already covered every new file.
   const covered = csvs.length && added.every(s => activeVars().some(v => isFinite(getVal(s, v))));
@@ -954,7 +1002,7 @@ function applyMode(fromUser) {
   $('varSum').textContent = MODE === 'core' ? 'Depth of each sample' : 'Conditions for each sample';
   $('varHelp').innerHTML = MODE === 'core'
     ? 'Type the depth of each sample, or load a CSV whose first column is the sample (file) name and second is depth, for example <code>sample,depth (cm)</code>. Values are remembered in this browser; the CSV is the way to share them.'
-    : 'Give each sample a value for whatever you varied: time, pH, salinity, temperature. Type values in, or load a CSV whose first column is the sample (file) name and whose other columns are conditions, with units in the header if you like, for example <code>sample,time (h),pH,salinity (g/L)</code>. Values are remembered in this browser; the CSV is the way to share them.';
+    : 'Give each sample a value for whatever you varied: time, pH, salinity, temperature. Type values in, or load a CSV whose first column is the sample (file) name and whose other columns are conditions, with units in the header if you like, for example <code>sample,time (days),pH,salinity (g/L)</code>. Values are remembered in this browser; the CSV is the way to share them.';
   $('relPlot').classList.toggle('profile', MODE === 'core');
   $('relLineT').textContent = MODE === 'core' ? 'connect samples down the core' : 'connect points in x order';
   if (MODE === 'core' && fromUser) $('relLine').checked = true;
@@ -968,8 +1016,8 @@ window.addEventListener('hashchange', () => { const h = location.hash.slice(1); 
 
 /* ---------- sample values: conditions (experiment) or depth (core) ---------- */
 const keyOf = (n) => String(n).trim().replace(/\.tdms$/i, '').toLowerCase();
-let vars = ['time', 'pH', 'salinity'], vals = {};
-try { const v = JSON.parse(localStorage.getItem('libs-sample-vars') || 'null'); if (v && Array.isArray(v.vars)) { vars = v.vars.filter(x => !/^depth \((mm|cm|m)\)$/.test(x)); vals = v.vals || {}; } } catch (e) {}
+let vars = ['time (days)', 'pH', 'salinity'], vals = {};
+try { const v = JSON.parse(localStorage.getItem('libs-sample-vars') || 'null'); if (v && Array.isArray(v.vars)) { vars = v.vars.filter(x => !/^depth \((mm|cm|m)\)$/.test(x)).map(x => x === 'time' ? 'time (days)' : x); vals = v.vals || {}; for (const o of Object.values(vals)) if (o && 'time' in o) { o['time (days)'] = o.time; delete o.time; } } } catch (e) {}
 let depthUnit = 'cm'; try { depthUnit = localStorage.getItem('libs-depth-unit') || 'cm'; } catch (e) {}
 $('depthUnit').value = depthUnit;
 const depthName = () => `depth (${depthUnit})`;
@@ -1040,7 +1088,7 @@ async function loadVarCsv(f) {
   const target = names.map(n => {
     if (!n) return null;
     if (base(n) === 'depth') { const u = unitIn(n); return { name: depthName(), f: u ? TO_CM[u] / TO_CM[depthUnit] : 1 }; }
-    if (!vars.includes(n)) { const j = vars.findIndex(v => base(v) === base(n) && unused(v)); if (j >= 0) vars[j] = n; else vars.push(n); }   // an empty "time" becomes "time (h)"
+    if (!vars.includes(n)) { const j = vars.findIndex(v => base(v) === base(n) && unused(v)); if (j >= 0) vars[j] = n; else vars.push(n); }   // an unused column with the same base name takes the CSV's header
     return { name: n, f: 1 };
   });
   const known = new Set(samples.map(s => keyOf(s.name))); let matched = 0, unknown = [];
@@ -1124,7 +1172,7 @@ function drawRel() {
   const font = (px, wt = 400) => `${wt} ${px}px "EB Garamond", Garamond, serif`, ink2 = css('--ink2');
   if (MODE === 'core') return drawProfile();
   const xv = MODE === 'experiment' ? $('relX').value : '', numeric = !!xv;
-  $('relSortL').classList.toggle('hide', numeric); $('relLineL').classList.toggle('hide', !numeric);
+  $('relSortL').classList.toggle('hide', numeric); $('relLineL').classList.toggle('hide', !numeric); $('relFitL').classList.toggle('hide', !numeric);
   $('relNote').textContent = 'Large markers are sample means with ± one standard deviation across grid locations; small dots are individual locations' + (numeric ? '.' : ', spread sideways so they don\u2019t overlap.') + ' Hollow markers mean Li I 670.78 was not detected above noise in that sample.';
   const cal = activeCal(), M = samples.map(metric), refV = relRef(M);
   const what = cal ? `Lithium, ${cal.unit} (${cal.name})` : 'Relative lithium, from ' + metricName().replace(/ \((counts|counts·nm)\)$/, '');
@@ -1194,6 +1242,11 @@ function drawRel() {
     ctx.strokeStyle = css('--ink3'); ctx.lineWidth = 1.5; ctx.beginPath();
     rows.filter(r => isFinite(r.v)).forEach((r, k) => { const x = X(r.x), y = Y(r.v); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke();
   }
+  if (numeric && $('relFit').checked) {
+    const f = linfit(rows.filter(r => isFinite(r.v)).map(r => ({ x: r.x, y: r.v }))), u = cal ? ' ' + cal.unit : '%';
+    if (f) { ctx.strokeStyle = css('--ink'); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X(f.x0), Y(f.m * f.x0 + f.b)); ctx.lineTo(X(f.x1), Y(f.m * f.x1 + f.b)); ctx.stroke(); ctx.setLineDash([]); }
+    $('relNote').textContent += f ? ` Dashed line: least-squares fit through ${f.n} sample means, slope ${sig(f.m, 3)}${u} per unit of ${xv}, intercept ${sig(f.b, 3)}${u}, r² ${isFinite(f.r2) ? f.r2.toFixed(2) : '–'}.` : ' A fit needs at least three samples with different values.';
+  }
   const half = numeric ? 0 : Math.min(slot * 0.3, 40), labelBoxes = [];
   if (showLocs) rows.forEach((r, i) => {
     const col = css('--s' + r.s.slot), x = px(r, i);
@@ -1234,7 +1287,7 @@ function drawRel() {
     const tw = tip.offsetWidth; tip.style.left = (canvas.offsetLeft + (best.px + 14 + tw > rc.width ? best.px - tw - 12 : best.px + 14)) + 'px'; tip.style.top = (canvas.offsetTop + Math.max(0, best.py - 20)) + 'px';
   });
   canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
-  $('relSort').onchange = $('relLocs').onchange = $('relLine').onchange = $('relX').onchange = drawRel;
+  $('relSort').onchange = $('relLocs').onchange = $('relLine').onchange = $('relFit').onchange = $('relX').onchange = drawRel;
   window.addEventListener('resize', drawRel);
   new MutationObserver(drawRel).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawRel);
@@ -1246,7 +1299,7 @@ function drawProfile() {
   if (!W) return;
   canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   relPts = [];
-  $('relSortL').classList.add('hide'); $('relLineL').classList.remove('hide');
+  $('relSortL').classList.add('hide'); $('relLineL').classList.remove('hide'); $('relFitL').classList.add('hide');
   $('relNote').textContent = 'Depth increases downward. Large markers are sample means with ± one standard deviation across grid locations; small dots are individual locations. Hollow markers mean Li I 670.78 was not detected above noise in that sample.';
   const font = (px, wt = 400) => `${wt} ${px}px "EB Garamond", Garamond, serif`, ink2 = css('--ink2'), dn = depthName();
   const cal = activeCal(), M = samples.map(metric), refV = relRef(M);
@@ -1296,6 +1349,7 @@ function drawScatter() {
   scPts = [];
   const el = $('scEl').value, font = (px, wt = 400) => `${wt} ${px}px "EB Garamond", Garamond, serif`, ink2 = css('--ink2');
   ctx.font = font(15); ctx.fillStyle = ink2; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  $('scFitWrap').classList.add('hide');
   if (!el || !samples.length) { $('scHead').textContent = 'Lithium against another element'; ctx.fillText(samples.length ? 'Pick at least one element in the table above.' : 'No files loaded yet.', W / 2, H / 2); return; }
   const L = lineFor(el); $('scHead').textContent = 'Li I 670.78 against ' + L.label;
   const showLocs = $('scLocs').checked, data = [];
@@ -1333,6 +1387,19 @@ function drawScatter() {
     if (data.length <= 4) { ctx.font = font(13.5); ctx.fillStyle = ink2; ctx.textAlign = x > W * 0.6 ? 'right' : 'left'; ctx.textBaseline = 'bottom'; ctx.fillText(d.s.name, x + (x > W * 0.6 ? -10 : 10), y - 6); }
   }
   canvas._label = L.label;
+  if ($('scFit').checked) {
+    const fits = data.map(d => ({ d, f: linfit(d.locs.filter(q => isFinite(q.x) && isFinite(q.y))) }));
+    const all = data.length >= 3 ? linfit(data.map(d => ({ x: d.x, y: d.y }))) : null;
+    ctx.save(); ctx.beginPath(); ctx.rect(P.l, P.t, W - P.l - P.r, H - P.t - P.b); ctx.clip();
+    for (const { d, f } of fits) if (f) { ctx.strokeStyle = css('--s' + d.s.slot); ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(X(f.x0), Y(f.m * f.x0 + f.b)); ctx.lineTo(X(f.x1), Y(f.m * f.x1 + f.b)); ctx.stroke(); }
+    if (all) { ctx.strokeStyle = css('--ink'); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X(all.x0), Y(all.m * all.x0 + all.b)); ctx.lineTo(X(all.x1), Y(all.m * all.x1 + all.b)); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.restore();
+    const row = (name, chip, f) => `<tr><td class="l nm">${chip}${esc(name)}</td>${f ? `<td>${f.n}</td><td>${sig(f.m, 3)}</td><td>${sig(f.b, 3)}</td><td>${isFinite(f.r2) ? f.r2.toFixed(2) : '–'}</td>` : '<td colspan="4" class="l"><span class="nd">too few points, or no spread in x</span></td>'}</tr>`;
+    $('scFitTable').innerHTML = `<thead><tr><th class="l">Fit of Li I 670.78 against ${esc(L.label)}</th><th>points</th><th>slope</th><th>intercept (counts)</th><th>r²</th></tr></thead><tbody>` +
+      fits.map(({ d, f }) => row(d.s.name + ' (grid locations)', `<span class="chip" style="background:var(--s${d.s.slot})"></span>`, f)).join('') +
+      (data.length >= 3 ? row('All sample means (dashed)', '', all) : '') + '</tbody>';
+    $('scFitWrap').classList.remove('hide');
+  }
 }
 (() => {
   const canvas = $('pSc'), tip = canvas.parentElement.querySelector('.tip');
@@ -1345,7 +1412,7 @@ function drawScatter() {
     const tw = tip.offsetWidth; tip.style.left = (canvas.offsetLeft + (best.px + 14 + tw > r.width ? best.px - tw - 12 : best.px + 14)) + 'px'; tip.style.top = (canvas.offsetTop + Math.max(0, best.py - 20)) + 'px';
   });
   canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
-  $('scEl').onchange = $('scLocs').onchange = drawScatter;
+  $('scEl').onchange = $('scLocs').onchange = $('scFit').onchange = drawScatter;
   window.addEventListener('resize', drawScatter);
   new MutationObserver(drawScatter).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawScatter);
@@ -1820,10 +1887,15 @@ function makePlot(canvas, cfg) {
   const P = { l: 68, r: 12, t: 30, b: 34 };
   function series() {
     const out = [], sel = samples.find(s => s.id === selected);
-    if (cfg.full && $('showLocs').checked && sel) sel.S.locs.forEach(l => out.push({ name: l.name, color: css('--ink3'), x: sel.S.wl, y: l.y, w: 1, a: 0.55 }));
+    if (cfg.full && $('showLocs').checked && sel) {   // at most 40 locations, evenly spaced, so large grids stay responsive
+      const n = sel.S.locs.length, k = Math.max(1, Math.ceil(n / 40));
+      for (let i = 0; i < n; i += k) { const l = sel.S.locs[i]; out.push({ name: l.name, color: css('--ink3'), x: sel.S.wl, y: l.y, w: 1, a: 0.55 }); }
+    }
     for (const s of samples) if (!cfg.full || s.id === selected || !$('showLocs').checked) out.push({ name: s.name, color: css('--s' + s.slot), x: s.S.wl, y: s.S.mean, w: s.id === selected ? 2.2 : 1.4, a: 1 });
     return out;
   }
+  let queued = false;
+  const later = () => { if (queued) return; queued = true; requestAnimationFrame(() => { queued = false; draw(); }); };   // at most one redraw per frame while the pointer moves
   function draw() {
     const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight;
     if (!W) return;
@@ -1869,7 +1941,12 @@ function makePlot(canvas, cfg) {
     for (const s of ser) {
       const a = Math.max(0, LIBS.lowerBound(s.x, x0) - 1), b = Math.min(s.x.length, LIBS.lowerBound(s.x, x1) + 1);
       ctx.strokeStyle = s.color; ctx.globalAlpha = s.a; ctx.lineWidth = s.w; ctx.lineJoin = 'round'; ctx.beginPath();
-      for (let i = a; i < b; i++) { const x = X(s.x[i]), y = Y(s.y[i]); i === a ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
+      if (b - a > 3 * W) {   // many points per pixel: draw each pixel column's min and max only
+        let col = -1, mn = 0, mx = 0, started = false;
+        const flush = () => { if (col < 0) return; const yA = Y(mx), yB = Y(mn); started ? ctx.lineTo(col, yA) : ctx.moveTo(col, yA); started = true; if (yB !== yA) ctx.lineTo(col, yB); };
+        for (let i = a; i < b; i++) { const c = Math.round(X(s.x[i])), v = s.y[i]; if (c !== col) { flush(); col = c; mn = mx = v; } else { if (v < mn) mn = v; if (v > mx) mx = v; } }
+        flush();
+      } else for (let i = a; i < b; i++) { const x = X(s.x[i]), y = Y(s.y[i]); i === a ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
       ctx.stroke();
     }
     ctx.globalAlpha = 1;
@@ -1886,9 +1963,9 @@ function makePlot(canvas, cfg) {
   canvas.addEventListener('pointerdown', (e) => { drag = { a: pos(e), b: pos(e) }; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', (e) => {
     const px = pos(e);
-    if (drag) { drag.b = px; tip.style.display = 'none'; draw(); return; }
-    if (!geo || px < P.l || px > geo.W - P.r) { hover = null; tip.style.display = 'none'; draw(); return; }
-    hover = toWl(px); draw();
+    if (drag) { drag.b = px; tip.style.display = 'none'; later(); return; }
+    if (!geo || px < P.l || px > geo.W - P.r) { hover = null; tip.style.display = 'none'; later(); return; }
+    hover = toWl(px); later();
     const main = geo.ser.filter(q => q.a === 1);
     tip.innerHTML = `<div><strong>${hover.toFixed(2)} nm</strong></div>` + main.slice(0, 9).map(s => `<div><span class="chip" style="background:${s.color}"></span>${fmt(s.y[nearest(s.x, hover)])}  ${esc(s.name)}</div>`).join('');
     tip.style.display = 'block';
