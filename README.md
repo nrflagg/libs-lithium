@@ -24,6 +24,16 @@ What it does:
 - Micro-XRF maps: a CSV/TXT table of numbers (one map row per line) or a greyscale PNG/JPEG.
 - Tracks companion elements chosen from a periodic table, and plots lithium against any of them.
 
+How lines are measured:
+
+- Baseline: a straight line through the flank pixels 0.35 to 1.2 nm either side of each line, using only pixels that sit on the baseline in the sample's mean spectrum.
+- Default measure: peak area over ±0.25 nm (height is available). Area is less sensitive than height to where a two-pixel-wide line falls on the detector.
+- Sample value ± 95% confidence interval of the mean over grid locations; heterogeneity is reported separately as the median and the middle half of locations.
+- Wavelength correction is local: each line uses reference lines (Ca, Na, K, Mg, Ar) within 60 nm.
+- The 610.3 nm feature is compared with Ca I 612.22 by area. When the calcium triplet shows self-absorption, or the remainder exceeds what Li I 670.78 allows, the remainder is reported as an upper limit on lithium only.
+- Normalisation: none, or Ar I 811.53 as a plasma-brightness proxy. No line is a true internal standard.
+- Li I 460.29 is not used (iron and strontium interference). Li I 812.64 sits on the wing of Ar I 811.53 under an argon purge and is a high-lithium check only.
+
 Notes:
 
 - Sample-value CSV: first column is the sample (file) name, then one column per value, e.g. `sample,time (days),pH,salinity (g/L)` or `sample,depth (cm)`. Drop it on the page with the `.tdms` files. Depths in mm, cm or m are converted to the page's depth unit.

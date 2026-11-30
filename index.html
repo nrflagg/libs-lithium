@@ -181,7 +181,7 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
   <section>
     <h2>How much lithium is in each sample, relative to the others?</h2>
     <div class="row">
-      <label>Measure <select id="mMeasure"><option value="net">Li I 670.78 peak height</option><option value="area">Li I 670.78 peak area</option></select></label>
+      <label>Measure <select id="mMeasure"><option value="area">Li I 670.78 peak area</option><option value="net">Li I 670.78 peak height</option></select></label>
       <label>divided by <select id="mNorm"></select></label>
       <label>Relative to <select id="mRel"></select></label>
       <label>Calibration <select id="cal"></select></label>
@@ -217,7 +217,7 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
       <label id="relFitL"><input type="checkbox" id="relFit"> fit a line through the samples</label>
     </div>
     <div class="plot wide" id="relPlot"><h3 id="relHead">Relative lithium by sample</h3><canvas id="pRel" style="cursor:default"></canvas><div class="tip"></div></div>
-    <p class="small" id="relNote">Large markers are sample means with ± one standard deviation across grid locations; small dots are individual locations, spread sideways so they don't overlap. Hollow markers mean Li I 670.78 was not detected above noise in that sample.</p>
+    <p class="small" id="relNote">Large markers are sample values with their 95% confidence interval; small dots are individual locations, spread sideways so they don't overlap. Hollow markers mean Li I 670.78 was not detected above noise in that sample.</p>
   </section>
 
   <section>
@@ -242,7 +242,8 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
     </div>
     <div class="plot wide"><h3 id="scHead">Lithium against another element</h3><canvas id="pSc" style="cursor:default"></canvas><div class="tip"></div></div>
     <div class="tablewrap" id="scFitWrap"><table id="scFitTable"></table></div>
-    <p class="small">Large markers are sample means with ± one standard deviation across grid locations; small dots are individual locations. Both axes are peak heights above baseline, in counts.</p>
+    <p class="small">Large markers are sample values with their 95% confidence interval; small dots are individual locations. Axes follow the measure and normalisation chosen for lithium above.</p>
+    <p class="small" id="scFitNote"></p>
   </section>
 
   <section data-modes="map">
@@ -324,7 +325,7 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
       <label><input type="checkbox" id="showLocs"> show grid locations of this sample (up to 40)</label>
       <label><input type="checkbox" id="logY"> log scale</label>
       <span class="row" style="gap:6px"><span class="small">Go to</span>
-        <button class="mini" data-z="186,1052">all</button><button class="mini" data-z="668.8,672.8">Li 670.8</button><button class="mini" data-z="609,617.5">610 triplet</button><button class="mini" data-z="810,815">Li 812.6</button><button class="mini" data-z="458.5,462">Li 460.3</button><button class="mini" data-z="391,398.5">Ca II H&amp;K</button>
+        <button class="mini" data-z="186,1052">all</button><button class="mini" data-z="668.8,672.8">Li 670.8</button><button class="mini" data-z="609,617.5">610 triplet</button><button class="mini" data-z="810,815">Li 812.6</button><button class="mini" data-z="391,398.5">Ca II H&amp;K</button>
       </span>
     </div>
     <div class="plot wide"><canvas id="pFull"></canvas><div class="tip"></div></div>
@@ -342,16 +343,20 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
       <div class="row">
         <label>Detector ceiling (counts) <input type="number" id="oCeil" value="65535" step="1"></label>
         <label>Warn above <input type="number" id="oWarn" value="80" min="10" max="100" step="5"> % of ceiling</label>
-        <label>Peak window ± <input type="number" id="oHw" value="0.15" step="0.01" min="0.05" max="1"> nm</label>
-        <label>Detection limit, signal/noise ≥ <input type="number" id="oSnr" value="3" step="0.5" min="1"></label>
+        <label>Peak search window ± <input type="number" id="oHw" value="0.15" step="0.01" min="0.05" max="1"> nm</label>
+        <label>Area window ± <input type="number" id="oAhw" value="0.25" step="0.01" min="0.05" max="1"> nm</label>
+        <label>Detection limit, signal/noise ≥ <input type="number" id="oSnr" value="4.5" step="0.5" min="1"></label>
       </div>
       <div class="row">
         <label>Ca I 610.27 ÷ 612.22 ratio <input type="number" id="oCa" value="0.334" step="0.001" min="0" max="2"></label>
         <label><input type="checkbox" id="oAuto" checked> estimate wavelength shift from strong Ca, Na, K, Mg lines</label>
         <label>Manual shift <input type="number" id="oShift" value="0" step="0.005"> nm</label>
       </div>
-      <p class="small">The ceiling defaults to 16-bit (65,535 counts), which is an assumption about your spectrometer. Change it if your detector clips elsewhere. Spectra in these files are already averaged over the laser shots at each location, so a single saturated shot can hide below the ceiling: the check also flags peaks with flat tops (four or more pixels within 1% of the maximum).</p>
-      <p class="small">Each line is measured as the highest pixel within the window, minus a baseline taken as the median of pixels 0.35 to 1.2 nm either side (pixels near other listed lines are left out). Noise is the robust scatter of those same baseline pixels. The Ca ratio is the theoretical value for these two lines, which share an upper level; once you have a lithium-free calcium standard, replace it with the ratio you measure.</p>
+      <p class="small">Saturation: the ceiling is 16-bit (65,535 counts). Each grid location is already an average over its laser shots, so a line that clips on only some shots reads below the ceiling and cannot be caught here; if a line is flagged in any location, assume its neighbours in brightness are affected too. A peak is also flagged when it is above the warning level and flat-topped.</p>
+      <p class="small">Measurement: the baseline under each line is a straight line through the medians of the pixels 0.35 to 1.2 nm away on either side (pixels near other known lines are left out). Area is the signal above that baseline summed over the area window; height is the highest pixel in the search window. Area is the default because a line only about two pixels wide changes height by over 10% as its centre moves between pixels. Signal/noise compares height with the scatter of the baseline pixels, which for an averaged spectrum mostly reflects nearby weak lines, so read it as how far the peak stands out, not as a formal statistical test. A line counts as detected when it is a centred local maximum and either its signal/noise reaches the limit, or it reaches 3 and its area is positive across the grid locations by at least the same limit in standard errors. On the map, single locations must reach the limit on their own.</p>
+      <p class="small">Wavelength: the offset between expected and observed line positions differs across the spectrum, so each line is corrected using reference lines (Ca, Na, K, Mg, Ar) within 60 nm of it. Lines that clip are not used as references.</p>
+      <p class="small">610 nm: the Ca ratio is the theoretical area ratio of Ca I 610.27 to 612.22, which share an upper level. Self-absorption raises the true ratio, so when Ca I 612.22 ÷ 616.22 exceeds about 0.67 (optically thin value about 0.61; one handbook lists a value nearer 0.81, so this test may be conservative) the remainder at 610 is reported as an upper limit only. Replace the ratio with one measured on a lithium-free calcium standard when you have one.</p>
+      <p class="small">Normalising: no line here is a true internal standard. Argon tracks how bright the plasma was, not how much sample was ablated. Sodium, potassium and calcium lines belong to the sample and self-absorb; total emission includes clipped lines. Concentrations need matrix-matched standards.</p>
     </details>
   </section>
 </main>
@@ -528,7 +533,6 @@ const LIBS = (() => {
     { id: 'Li670', el: 'Li', label: 'Li I 670.78', wl: 670.784, role: 'li' },
     { id: 'Li610', el: 'Li', label: 'Li I 610.36', wl: 610.360, role: 'li' },
     { id: 'Li812', el: 'Li', label: 'Li I 812.64', wl: 812.640, role: 'li' },
-    { id: 'Li460', el: 'Li', label: 'Li I 460.29', wl: 460.290, role: 'li' },
     { id: 'Ca610', el: 'Ca', label: 'Ca I 610.27', wl: 610.272, role: 'ca' },
     { id: 'Ca612', el: 'Ca', label: 'Ca I 612.22', wl: 612.222, role: 'ca' },
     { id: 'Ca616', el: 'Ca', label: 'Ca I 616.22', wl: 616.217, role: 'ca', ref: true },
@@ -568,13 +572,14 @@ const LIBS = (() => {
     { id: 'Pb368', el: 'Pb', label: 'Pb I 368.35', wl: 368.346, role: 'other', pref: 1 },
     { id: 'Pb405', el: 'Pb', label: 'Pb I 405.78', wl: 405.781, role: 'other', pref: 2 },
     { id: 'H656', el: 'H', label: 'H I 656.28', wl: 656.279, role: 'other', pref: 2 },
-    { id: 'Ar811', el: 'Ar', label: 'Ar I 811.53', wl: 811.531, role: 'other' },
-    { id: 'Ar794', el: 'Ar', label: 'Ar I 794.82', wl: 794.818, role: 'other' },
-    { id: 'Ar852', el: 'Ar', label: 'Ar I 852.14', wl: 852.144, role: 'other' },
+    { id: 'Ar811', el: 'Ar', label: 'Ar I 811.53', wl: 811.531, role: 'other', ref: true },
+    { id: 'Ar794', el: 'Ar', label: 'Ar I 794.82', wl: 794.818, role: 'other', ref: true },
+    { id: 'Ar852', el: 'Ar', label: 'Ar I 852.14', wl: 852.144, role: 'other', ref: true },
+    { id: 'Ar763', el: 'Ar', label: 'Ar I 763.51', wl: 763.511, role: 'other', ref: true },
   ];
   // Ca I 610.27 / 612.22 / 616.22 share one upper level (4s5s 3S1): their emitted
   // intensity ratio is fixed by transition probabilities (about 1 : 3 : 5), independent of plasma temperature.
-  const CA_610_OVER_612 = 0.334, CA_612_OVER_616 = 0.602;
+  const CA_610_OVER_612 = 0.334, CA_612_OVER_616 = 0.607;
 
   const median = (a) => { const s = Float64Array.from(a).sort(); const n = s.length; return n ? (n % 2 ? s[(n - 1) / 2] : (s[n / 2 - 1] + s[n / 2]) / 2) : NaN; };
   function lowerBound(wl, x) { let lo = 0, hi = wl.length; while (lo < hi) { const m = (lo + hi) >> 1; if (wl[m] < x) lo = m + 1; else hi = m; } return lo; }
@@ -586,102 +591,158 @@ const LIBS = (() => {
      net     = peak - base ;  area = sum(net) x pixel width over +/- hw */
   // Which pixels a line uses depends only on the wavelength axis, so work it out once per line
   // and reuse it for every grid location.
+  //   peak search : +/- hw around the expected position
+  //   area        : +/- ahw
+  //   baseline    : pixels 0.35 to 1.2 nm away on each side, skipping pixels within 0.4 nm of other known lines
   function planFor(wl, center, opt) {
-    const hw = opt.hw, i0 = lowerBound(wl, center - hw), i1 = lowerBound(wl, center + hw);
+    const hw = opt.hw, ahw = Math.max(opt.ahw || 0, hw), i0 = lowerBound(wl, center - hw), i1 = lowerBound(wl, center + hw);
     if (i1 <= i0 || i0 < 2 || i1 > wl.length - 2) return null;
-    const idx = [], ex = opt.exclude || [];
-    const a0 = lowerBound(wl, center - 1.2), b1 = lowerBound(wl, center + 1.2);
-    for (let i = a0; i < b1; i++) {
-      if (Math.abs(wl[i] - center) < 0.35) continue;
+    const L = [], R = [], ex = opt.exclude || [];
+    const f0 = lowerBound(wl, center - 1.2), f1 = lowerBound(wl, center + 1.2);
+    for (let i = f0; i < f1; i++) {
+      if (Math.abs(wl[i] - center) < Math.max(0.35, ahw + 0.05)) continue;
       let near = false; for (const e of ex) if (Math.abs(wl[i] - e) < 0.4 && Math.abs(e - center) > 0.3) { near = true; break; }
-      if (!near) idx.push(i);
+      if (!near) (wl[i] < center ? L : R).push(i);
     }
-    if (idx.length < 4) return null;
-    return { wl, i0, i1, idx: Int32Array.from(idx), buf: new Float64Array(idx.length) };
+    if (L.length + R.length < 4) return null;
+    const mean = (a) => a.reduce((s, i) => s + wl[i], 0) / a.length;
+    const a0 = Math.max(1, lowerBound(wl, center - ahw)), a1 = Math.min(wl.length - 1, lowerBound(wl, center + ahw));
+    const dw = new Float64Array(a1 - a0); for (let i = a0; i < a1; i++) dw[i - a0] = (wl[i + 1] - wl[i - 1]) / 2;
+    return { wl, i0, i1, a0, a1, dw, L: Int32Array.from(L), R: Int32Array.from(R), xL: L.length ? mean(L) : NaN, xR: R.length ? mean(R) : NaN,
+      sloped: L.length >= 3 && R.length >= 3, bL: new Float64Array(L.length), bR: new Float64Array(R.length), bA: new Float64Array(L.length + R.length) };
+  }
+  // Keep only flank pixels that sit on the baseline in the sample's mean spectrum (within 3 robust SDs),
+  // then use their mean. With a fixed pixel set the baseline, and so the area, is linear in the spectrum:
+  // the area of the mean spectrum equals the mean of the per-location areas.
+  function refinePlan(plan, ymean) {
+    if (!plan.sloped) return plan;
+    const m = measureP(ymean, plan), wl = plan.wl, sl = (side) => {
+      const xs = side === 'L' ? plan.L : plan.R, med = (a) => medianInPlace(Float64Array.from(a));
+      const mL = med(Array.from(plan.L, i => ymean[i])), mR = med(Array.from(plan.R, i => ymean[i])), slope = (mR - mL) / (plan.xR - plan.xL);
+      const keep = Array.from(xs).filter(i => Math.abs(ymean[i] - (mL + slope * (wl[i] - plan.xL))) <= 3 * m.noise);
+      return keep.length >= 3 ? keep : Array.from(xs);
+    };
+    const L = sl('L'), R = sl('R'), mean = (a) => a.reduce((s, i) => s + wl[i], 0) / a.length;
+    return Object.assign({}, plan, { L: Int32Array.from(L), R: Int32Array.from(R), xL: mean(L), xR: mean(R), linear: true, bA: new Float64Array(L.length + R.length) });
   }
   function medianInPlace(a) { a.sort(); const n = a.length; return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2; }
   function measure(wl, y, center, opt) { const p = planFor(wl, center, opt); return p ? measureP(y, p) : null; }
+  /* Measure one line in one spectrum.
+     baseline = straight line through the medians of the left and right flanks (flat median if one side is too short)
+     noise    = robust SD (1.4826 x MAD) of the flank pixels about that baseline
+     net      = highest pixel in the search window, minus the baseline there
+     area     = sum of (signal - baseline) x pixel width over the area window */
   function measureP(y, plan) {
-    const { wl, i0, i1, idx, buf } = plan;
-    let im = i0; for (let i = i0; i < i1; i++) if (y[i] > y[im]) im = i;
-    for (let k = 0; k < idx.length; k++) buf[k] = y[idx[k]];
-    const base = medianInPlace(buf);
-    for (let k = 0; k < idx.length; k++) buf[k] = Math.abs(y[idx[k]] - base);
-    const noise = 1.4826 * medianInPlace(buf) || 1e-9;
-    const net = y[im] - base;
-    let area = 0; for (let i = i0; i < i1; i++) area += (y[i] - base) * (wl[Math.min(i + 1, wl.length - 1)] - wl[i]);
-    // sub-pixel centre from a parabola through the top three pixels
-    let cen = wl[im];
-    if (im > 0 && im < wl.length - 1) {
-      const d = y[im - 1] - 2 * y[im] + y[im + 1];
-      if (d < 0) cen = wl[im] + 0.5 * (y[im - 1] - y[im + 1]) / d * (wl[im + 1] - wl[im - 1]) / 2;
+    const { wl, i0, i1, a0, a1, dw, L, R, xL, xR, bL, bR, bA } = plan;
+    let im = i0; for (let i = i0; i < i1; i++) if (!(y[im] >= y[i])) im = i;
+    let b0, slope = 0, x0 = 0;
+    if (plan.sloped) {
+      let mL, mR;
+      if (plan.linear) {   // flank pixels were vetted on the sample's mean spectrum, so a plain mean is safe and keeps the measurement additive
+        mL = 0; for (let k = 0; k < L.length; k++) mL += y[L[k]]; mL /= L.length; mR = 0; for (let k = 0; k < R.length; k++) mR += y[R[k]]; mR /= R.length;
+      } else {
+        for (let k = 0; k < L.length; k++) bL[k] = y[L[k]]; for (let k = 0; k < R.length; k++) bR[k] = y[R[k]];
+        mL = medianInPlace(bL); mR = medianInPlace(bR);
+      }
+      slope = (mR - mL) / (xR - xL); b0 = mL; x0 = xL;
+    } else {
+      let k = 0; for (; k < L.length; k++) bA[k] = y[L[k]]; for (let j = 0; j < R.length; j++) bA[k + j] = y[R[j]];
+      b0 = medianInPlace(bA);
     }
-    const isMax = y[im] >= y[im - 1] && y[im] >= y[im + 1];
-    let flat = 1; for (let i = im + 1; i < wl.length && y[i] >= 0.99 * y[im]; i++) flat++; for (let i = im - 1; i >= 0 && y[i] >= 0.99 * y[im]; i--) flat++;
-    return { raw: y[im], base, net, noise, snr: net / noise, area, cen, isMax, flat, im };
+    const base = (i) => b0 + slope * (wl[i] - x0);
+    let k = 0; for (; k < L.length; k++) bA[k] = Math.abs(y[L[k]] - base(L[k])); for (let j = 0; j < R.length; j++) bA[k + j] = Math.abs(y[R[j]] - base(R[j]));
+    const noise = 1.4826 * medianInPlace(bA) || 1e-9;
+    const bpk = base(im), net = y[im] - bpk;
+    let area = 0; for (let i = a0; i < a1; i++) area += (y[i] - base(i)) * dw[i - a0];
+    // sub-pixel centre: vertex of the parabola through the top three pixels (pixel spacing need not be uniform)
+    let cen = wl[im];
+    const x1 = wl[im - 1], x2 = wl[im], x3 = wl[im + 1], y1 = y[im - 1], y2 = y[im], y3 = y[im + 1], den = (x1 - x2) * (x1 - x3) * (x2 - x3);
+    if (den) {
+      const A = (x3 * (y2 - y1) + x2 * (y1 - y3) + x1 * (y3 - y2)) / den, B = (x3 * x3 * (y1 - y2) + x2 * x2 * (y3 - y1) + x1 * x1 * (y2 - y3)) / den;
+      if (A < 0) { const v = -B / (2 * A); if (v > x1 && v < x3) cen = v; }
+    }
+    const isMax = y2 >= y1 && y2 >= y3;
+    // flat top: neighbouring pixels within 1% of the net peak height
+    let flat = 1;
+    if (net > 0) { const lim = bpk + 0.99 * net; for (let i = im + 1; i < wl.length && y[i] >= lim; i++) flat++; for (let i = im - 1; i >= 0 && y[i] >= lim; i--) flat++; }
+    return { raw: y[im], base: bpk, net, noise, snr: net / noise, area, cen, isMax, flat, im };
   }
 
-  function estimateShift(S, opt) {
-    const d = [];
+  // Wavelength error differs across the spectrometer's channels, so estimate it from reference lines
+  // near each target line (within 60 nm) and fall back to all references only when none is near.
+  const EXTRA_EXCLUDE = [589.592, 616.129, 616.644, 460.29];
+  function estimateShifts(S, opt) {
+    const refs = [];
     for (const L of LINES) if (L.ref) {
-      const m = measure(S.wl, S.mean, L.wl, { hw: 0.3 });
-      if (m && m.isMax && m.snr > 20 && m.flat < 3) d.push(m.cen - L.wl);
+      const plan = planFor(S.wl, L.wl, { hw: 0.3 }); if (!plan) continue;
+      const m = measureP(S.mean, plan);
+      let top = 0; for (const l of S.locs) for (let i = plan.i0; i < plan.i1; i++) if (l.y[i] > top) top = l.y[i];
+      if (top >= opt.ceiling * 0.9) continue;                       // a clipped line has no reliable centre
+      if (m.isMax && m.flat < 3 && m.snr > 5 && (m.snr > 20 || m.net > 0.5 * Math.abs(m.base))) refs.push({ wl: L.wl, d: m.cen - L.wl });
     }
-    return { shift: d.length >= 3 ? median(d) : 0, n: d.length };
+    const all = refs.length ? median(refs.map(r => r.d)) : 0;
+    const at = (x) => { const near = refs.filter(r => Math.abs(r.wl - x) <= 60); return near.length ? median(near.map(r => r.d)) : all; };
+    return { refs, at };
   }
+  const stats = (a) => {
+    const v = a.filter(isFinite), n = v.length; if (!n) return { n: 0, mean: NaN, sd: NaN, sem: NaN, med: NaN, q1: NaN, q3: NaN };
+    const mean = v.reduce((s, x) => s + x, 0) / n, sd = n > 1 ? Math.sqrt(v.reduce((s, x) => s + (x - mean) ** 2, 0) / (n - 1)) : 0;
+    const s = Float64Array.from(v).sort(), q = (p) => { const t = p * (n - 1), i = Math.floor(t); return s[i] + (s[Math.min(n - 1, i + 1)] - s[i]) * (t - i); };
+    return { n, mean, sd, sem: sd / Math.sqrt(n), med: q(0.5), q1: q(0.25), q3: q(0.75) };
+  };
 
   function analyse(S, opt) {
-    opt = Object.assign({ hw: 0.15, ceiling: 65535, warnFrac: 0.8, caRatio: CA_610_OVER_612, snrMin: 3, autoShift: true, manualShift: 0 }, opt);
-    const est = estimateShift(S, opt);
-    const shift = opt.autoShift ? est.shift : opt.manualShift;
+    opt = Object.assign({ hw: 0.15, ahw: 0.25, ceiling: 65535, warnFrac: 0.8, caRatio: CA_610_OVER_612, snrMin: 4.5, autoShift: true, manualShift: 0 }, opt);
+    const est = estimateShifts(S, opt);
+    const shiftAt = opt.autoShift ? est.at : () => opt.manualShift;
     const lines = {};
-    opt.exclude = LINES.map(L => L.wl + shift);
+    opt.exclude = [...LINES.map(L => L.wl), ...EXTRA_EXCLUDE].map(w => w + shiftAt(w));
     for (const L of LINES) {
-      const c = L.wl + shift;
-      const plan = planFor(S.wl, c, opt);
-      if (!plan) { lines[L.id] = null; continue; }
-      const m = measureP(S.mean, plan);
+      const shift = shiftAt(L.wl), c = L.wl + shift;
+      const plan0 = planFor(S.wl, c, opt);
+      if (!plan0) { lines[L.id] = null; continue; }
+      const plan = refinePlan(plan0, S.mean), m = measureP(S.mean, plan);
       const per = S.locs.map(l => measureP(l.y, plan));
-      const nets = per.map(p => p.net), mu = nets.reduce((a, b) => a + b, 0) / nets.length;
-      const sd = nets.length > 1 ? Math.sqrt(nets.reduce((a, b) => a + (b - mu) ** 2, 0) / (nets.length - 1)) : 0;
-      const rawMax = Math.max(...per.map(p => p.raw)), flatMax = Math.max(...per.map(p => p.flat));
-      lines[L.id] = Object.assign(m, { line: L, center: c, per, locMean: mu, locSd: sd, rawMax, flatMax,
-        detected: m.snr >= opt.snrMin && m.isMax && Math.abs(m.cen - c) <= opt.hw,
-        sat: rawMax >= opt.ceiling * 0.98 || (flatMax >= 4 && m.snr > 10) ? 'saturated' : rawMax >= opt.ceiling * opt.warnFrac ? 'near' : 'ok' });
+      const st = stats(per.map(p => p.net)); const sa = stats(per.map(p => p.area));
+      let rawMax = 0, flatMax = 0; for (const p of per) { if (p.raw > rawMax) rawMax = p.raw; if (p.flat > flatMax) flatMax = p.flat; }
+      lines[L.id] = Object.assign(m, { line: L, center: c, shift, per, locMean: st.mean, locSd: st.sd, rawMax, flatMax,
+        // detected: a centred local maximum that either stands clear of the baseline scatter, or stands out modestly (3x)
+        // while its area is consistently positive across the grid locations (mean area at least snrMin standard errors above zero)
+        detected: m.isMax && Math.abs(m.cen - c) <= opt.hw && (m.snr >= opt.snrMin || (m.snr >= 3 && sa.n >= 5 && sa.mean / sa.sem >= opt.snrMin)),
+        areaSem: sa.sem,
+        sat: rawMax >= opt.ceiling * 0.98 || (flatMax >= 4 && rawMax >= opt.ceiling * opt.warnFrac) ? 'saturated' : rawMax >= opt.ceiling * opt.warnFrac ? 'near' : 'ok' });
     }
     // whole-spectrum saturation scan
-    let gmax = 0, gwl = 0, nSat = 0, nNear = 0;
-    for (const l of S.locs) for (let i = 0; i < S.wl.length; i++) {
-      const v = l.y[i]; if (v > gmax) { gmax = v; gwl = S.wl[i]; }
-      if (v >= opt.ceiling * 0.98) nSat++; else if (v >= opt.ceiling * opt.warnFrac) nNear++;
-    }
-    let total = 0; for (let i = 0; i < S.wl.length; i++) total += S.mean[i];
-    const locTotals = S.locs.map(l => { let t = 0; for (let i = 0; i < l.y.length; i++) t += l.y[i]; return t; });
-    // The feature at 610.3: Ca I 610.27 and Li I 610.36 are ~1.4 pixels apart and cannot be resolved,
-    // so measure one peak covering both and predict the Ca share from Ca I 612.22.
-    const cMid = (610.272 + 610.360) / 2 + shift;
-    const bo = { hw: opt.hw + 0.05, exclude: opt.exclude };
-    const blend = measure(S.wl, S.mean, cMid, bo);
-    const ca612 = lines.Ca612, li670 = lines.Li670;
+    let gmax = 0, gwl = 0, nSat = 0, nNear = 0; const cs = opt.ceiling * 0.98, cn = opt.ceiling * opt.warnFrac;
+    for (const l of S.locs) { const y = l.y; for (let i = 0; i < y.length; i++) { const v = y[i]; if (v >= cn) { if (v >= cs) nSat++; else nNear++; } if (v > gmax) { gmax = v; gwl = S.wl[i]; } } }
+    // The feature at 610.3: Ca I 610.27 and Li I 610.36 are ~1.4 pixels apart and cannot be resolved.
+    // Measure one peak covering both, by area, and predict the calcium part from the area of Ca I 612.22
+    // (same upper level, so the optically thin area ratio is fixed). If the calcium triplet shows
+    // self-absorption, or the remainder is more than lithium at 670.78 could explain, the remainder is
+    // only an upper limit on lithium.
+    const sMid = shiftAt(610.3), cMid = (610.272 + 610.360) / 2 + sMid;
+    const bPlan0 = planFor(S.wl, cMid, { hw: opt.hw + 0.05, ahw: opt.ahw, exclude: opt.exclude }), bPlan = bPlan0 && refinePlan(bPlan0, S.mean);
+    const ca612 = lines.Ca612, ca616 = lines.Ca616, li670 = lines.Li670;
     let b = null;
-    if (blend && ca612) {
-      const caPred = Math.max(0, ca612.net) * opt.caRatio;
-      const bPlan = planFor(S.wl, cMid, bo);
-      const per = S.locs.map((l, i) => measureP(l.y, bPlan).net - Math.max(0, ca612.per[i].net) * opt.caRatio);
-      const mu = per.reduce((a, c) => a + c, 0) / per.length;
-      const sd = per.length > 1 ? Math.sqrt(per.reduce((a, c) => a + (c - mu) ** 2, 0) / (per.length - 1)) : 0;
-      const excess = blend.net - caPred;
-      const caShare = blend.net > 0 ? Math.min(1, caPred / blend.net) : NaN;
-      const cenOff = blend.cen - shift;           // peak centre on the corrected wavelength scale
-      const li670ok = li670 && li670.detected;
+    if (bPlan && ca612) {
+      const blend = measureP(S.mean, bPlan);
+      const caPred = Math.max(0, ca612.area) * opt.caRatio;
+      const st = stats(S.locs.map((l, i) => measureP(l.y, bPlan).area - Math.max(0, ca612.per[i].area) * opt.caRatio));
+      const excess = blend.area - caPred;
+      const caShare = blend.area > 0 ? Math.min(1, caPred / blend.area) : NaN;
+      const r612_616 = ca616 && ca616.area > 0 ? ca612.area / ca616.area : NaN;
+      const selfAbs = r612_616 > CA_612_OVER_616 * 1.1;
+      const li670ok = !!(li670 && li670.detected);
+      const implausible = excess > 0 && excess > 0.5 * Math.max(0, li670 ? li670.area : 0);   // thin Li 610.36 is well under half of Li 670.78
       let verdict;
       if (!(blend.snr >= opt.snrMin)) verdict = 'none';
-      else if (caShare >= 0.6 || (!li670ok && ca612.snr >= opt.snrMin)) verdict = 'ca';
+      else if (caShare >= 0.6 || (!li670ok && ca612.detected)) verdict = 'ca';
+      else if (selfAbs || implausible) verdict = 'upper';
       else if (caShare >= 0.2) verdict = 'mixed';
       else verdict = 'li';
-      b = { net: blend.net, snr: blend.snr, raw: blend.raw, cen: cenOff, caPred, excess, excessSd: sd, caShare, verdict, r612_616: lines.Ca616 && lines.Ca616.net > 0 ? ca612.net / lines.Ca616.net : NaN, ratio612: ca612.net > 0 ? blend.net / ca612.net : NaN };
+      b = { net: blend.net, area: blend.area, snr: blend.snr, raw: blend.raw, cen: blend.cen - sMid, caPred, excess, excessSd: st.sd, excessSem: st.sem, caShare, verdict, r612_616, selfAbs, implausible };
     }
-    return { shift, shiftN: est.n, shiftAuto: opt.autoShift && est.n >= 3, lines, blend610: b, gmax, gwl, nSat, nNear, total, locTotals,
+    return { shift: shiftAt(670.784), shiftAt, shiftRefs: est.refs, shiftN: est.refs.length, shiftAuto: opt.autoShift && est.refs.length >= 1, lines, blend610: b, gmax, gwl, nSat, nNear,
       sat: nSat ? 'saturated' : nNear ? 'near' : 'ok', opt };
   }
 
@@ -708,7 +769,7 @@ const LIBS = (() => {
     return new Blob([...parts, ...central, new Uint8Array(e.buffer)], { type: 'application/zip' });
   }
 
-  return { readTdms, tdmsToCsv, toSpectra, analyse, measure, planFor, measureP, LINES, CA_610_OVER_612, CA_612_OVER_616, toCsvRows, zip, lowerBound };
+  return { readTdms, tdmsToCsv, toSpectra, analyse, measure, planFor, measureP, stats, LINES, CA_610_OVER_612, CA_612_OVER_616, toCsvRows, zip, lowerBound };
 })();
 if (typeof module !== 'undefined') module.exports = LIBS;
 
@@ -740,13 +801,13 @@ const linfit = (pts) => {   // least squares y = m x + b
 
 const samples = [];       // {id, name, fileName, tdms, S, A, slot, example}
 let nextId = 1, selected = null;
-const NORMS = [['none', 'nothing (raw counts)'], ['total', 'total emission, all wavelengths'], ['H656', 'H I 656.28'], ['Ar811', 'Ar I 811.53'], ['Ca616', 'Ca I 616.22'], ['Na589', 'Na I 589.00'], ['K766', 'K I 766.49']];
+const NORMS = [['none', 'nothing'], ['Ar811', 'Ar I 811.53 (plasma brightness)']];
 $('mNorm').innerHTML = NORMS.map(n => `<option value="${n[0]}">${n[1]}</option>`).join('');
 
 /* ---------- settings ---------- */
 function opts() {
-  return { ceiling: +$('oCeil').value || 65535, warnFrac: (+$('oWarn').value || 80) / 100, hw: +$('oHw').value || 0.15,
-    snrMin: +$('oSnr').value || 3, caRatio: +$('oCa').value || 0, autoShift: $('oAuto').checked, manualShift: +$('oShift').value || 0 };
+  return { ceiling: +$('oCeil').value || 65535, warnFrac: (+$('oWarn').value || 80) / 100, hw: +$('oHw').value || 0.15, ahw: +$('oAhw').value || 0.25,
+    snrMin: +$('oSnr').value || 4.5, caRatio: +$('oCa').value || 0, autoShift: $('oAuto').checked, manualShift: +$('oShift').value || 0 };
 }
 const breathe = () => new Promise(r => setTimeout(r, 0));   // let the page repaint between files
 const busy = (t) => { $('msg').style.color = 'var(--ink2)'; $('msg').textContent = t; };
@@ -760,7 +821,7 @@ async function reanalyse() {
   }
   idle(); render();
 }
-['oCeil', 'oWarn', 'oHw', 'oSnr', 'oCa', 'oAuto', 'oShift'].forEach(id => $(id).addEventListener('change', reanalyse));
+['oCeil', 'oWarn', 'oHw', 'oAhw', 'oSnr', 'oCa', 'oAuto', 'oShift'].forEach(id => $(id).addEventListener('change', reanalyse));
 
 /* ---------- loading ---------- */
 function addBuffer(buf, fileName, example) {
@@ -796,17 +857,24 @@ window.addEventListener('dragover', e => e.preventDefault()); window.addEventLis
 
 /* ---------- metric ---------- */
 function metric(s) {
-  const li = s.A.lines.Li670, key = $('mMeasure').value, norm = $('mNorm').value;
-  if (!li) return { v: NaN, sd: NaN };
-  const den = norm === 'none' ? 1 : norm === 'total' ? s.A.total / 1e6 : (s.A.lines[norm] ? s.A.lines[norm].net : NaN);
-  const per = li.per.map((p, i) => p[key] / (norm === 'none' ? 1 : norm === 'total' ? s.A.locTotals[i] / 1e6 : s.A.lines[norm].per[i].net));
-  const mu = per.reduce((a, b) => a + b, 0) / per.length;
-  const sd = per.length > 1 ? Math.sqrt(per.reduce((a, b) => a + (b - mu) ** 2, 0) / (per.length - 1)) : 0;
-  return { v: li[key] / den, sd, per };
+  const li = s.A.lines.Li670, key = $('mMeasure').value, ar = $('mNorm').value === 'Ar811' ? s.A.lines.Ar811 : null;
+  const none = { v: NaN, sd: NaN, ci: NaN, per: [], sp: LIBS.stats([]) };
+  if (!li || ($('mNorm').value === 'Ar811' && !ar)) return none;
+  const n = li.per.length;
+  let v, per, sem;
+  if (!ar) { per = li.per.map(p => p[key]); v = li[key]; sem = LIBS.stats(per).sem; }
+  else {
+    // ratio of means (from the mean spectrum); its standard error by the delta method over locations
+    v = li[key] / ar[key]; per = li.per.map((p, i) => p[key] / ar.per[i][key]);
+    const res = LIBS.stats(li.per.map((p, i) => p[key] - v * ar.per[i][key])), arMean = LIBS.stats(ar.per.map(p => p[key])).mean;
+    sem = res.sem / Math.abs(arMean);
+  }
+  const ci = n > 1 ? 1.96 * sem : 0;
+  return { v, ci, sd: ci, per, sp: LIBS.stats(per), normSat: ar && ar.sat !== 'ok' };   // .sd is kept as the error-bar half-width used by the plots
 }
 function metricName() {
-  const m = $('mMeasure').value === 'net' ? 'Li 670.78 height' : 'Li 670.78 area';
-  const n = $('mNorm').value; return n === 'none' ? m + ($('mMeasure').value === 'net' ? ' (counts)' : ' (counts·nm)') : n === 'total' ? m + ' per 10⁶ total counts' : m + ' ÷ ' + NORMS.find(x => x[0] === n)[1];
+  const h = $('mMeasure').value === 'net', m = h ? 'Li 670.78 height' : 'Li 670.78 area';
+  return $('mNorm').value === 'none' ? m + (h ? ' (counts)' : ' (counts·nm)') : m + ' ÷ Ar I 811.53';
 }
 function metricKey() { return $('mMeasure').value + '/' + $('mNorm').value; }
 
@@ -837,7 +905,7 @@ function liStatus(s) {
   if (l.detected) return pill('warn', '!', 'weak');
   return pill('mute', '–', 'not detected');
 }
-const V610 = { ca: ['warn', '!', 'calcium'], mixed: ['warn', '!', 'Ca + Li mixed'], li: ['good', '✓', 'mostly lithium'], none: ['mute', '–', 'no peak'] };
+const V610 = { ca: ['warn', '!', 'calcium'], mixed: ['warn', '!', 'Ca + Li mixed'], li: ['good', '✓', 'mostly lithium'], upper: ['warn', '!', 'Li upper limit only'], none: ['mute', '–', 'no peak'] };
 function satPill(st) { return st === 'saturated' ? pill('bad', '✕', 'saturated') : st === 'near' ? pill('warn', '!', 'near ceiling') : pill('good', '✓', 'in range'); }
 
 /* ---------- rendering ---------- */
@@ -853,8 +921,8 @@ function render() {
   const scaleMax = Math.max(...M.map(m => (m.v + m.sd) / refV).filter(isFinite), 1);
 
   let h = `<thead><tr><th class="l" rowspan="2">Sample</th><th rowspan="2">Grid<br>locations</th>
-    <th class="grp" colspan="${cal ? 6 : 5}">Li I 670.78 nm</th><th class="grp" colspan="4">610.3 nm feature</th><th class="grp" colspan="2">Saturation</th><th rowspan="2" class="gl"></th></tr>
-    <tr><th class="gl mt">${esc(metricName())}<br>± SD over locations</th><th>signal/<br>noise</th><th class="l">status</th><th>relative</th><th class="l"></th>${cal ? `<th>${esc(cal.unit)}</th>` : ''}
+    <th class="grp" colspan="${cal ? 7 : 6}">Li I 670.78 nm</th><th class="grp" colspan="4">610.3 nm feature</th><th class="grp" colspan="2">Saturation</th><th rowspan="2" class="gl"></th></tr>
+    <tr><th class="gl mt">${esc(metricName())}<br>± 95% CI of the mean</th><th>spread over locations<br>median (middle half)</th><th>signal/<br>noise</th><th class="l">status</th><th>relative</th><th class="l"></th>${cal ? `<th>${esc(cal.unit)}</th>` : ''}
     <th class="gl">height</th><th>explained<br>by Ca</th><th>peak centre<br>(Ca 610.27, Li 610.36)</th><th class="l">it is</th>
     <th class="gl">brightest pixel</th><th class="l">status</th></tr></thead><tbody>`;
   samples.forEach((s, i) => {
@@ -863,7 +931,7 @@ function render() {
     h += `<tr class="pick ${s.id === selected ? 'sel' : ''}" data-id="${s.id}">
       <td class="l nm"><span class="chip" style="background:var(--s${s.slot})"></span><span class="name">${esc(s.name)}</span>${s.example ? '<span class="eg">example</span>' : ''}</td>
       <td>${s.S.locs.length}</td>
-      <td class="gl">${sig(m.v)} <span class="pm">± ${sig(m.sd, 2)}</span></td><td>${l ? fmt(l.snr, 1) : '–'}</td><td class="l">${liStatus(s)}</td>
+      <td class="gl">${sig(m.v)} <span class="pm">± ${sig(m.ci, 2)}</span></td><td>${sig(m.sp.med)} <span class="pm">(${sig(m.sp.q1, 2)} to ${sig(m.sp.q3, 2)})</span></td><td>${l ? fmt(l.snr, 1) : '–'}</td><td class="l">${liStatus(s)}</td>
       <td>${isFinite(rel) ? fmt(rel * 100, 0) + '%' : '–'}</td>
       <td class="l"><span class="bar" title="${esc(s.name)}: ${isFinite(rel) ? fmt(rel * 100, 0) : '–'}% ± ${fmt(m.sd / refV * 100, 0)}"><i style="width:${w}%;background:var(--s${s.slot})"></i>${m.sd > 0 && isFinite(rel) ? `<b style="left:${e0}%;width:${Math.max(0, e1 - e0)}%"></b>` : ''}</span></td>
       ${cal ? `<td>${sig((m.v - cal.intercept) / cal.slope)}</td>` : ''}
@@ -871,9 +939,10 @@ function render() {
       <td class="gl">${fmt(s.A.gmax)} <span class="pm">(${fmt(s.A.gmax / s.A.opt.ceiling * 100)}%) at ${s.A.gwl.toFixed(1)} nm</span></td><td class="l">${satPill(s.A.sat)}</td>
       <td class="gl"><button class="mini" data-csv="${s.id}">CSV</button> <button class="mini" data-rm="${s.id}" aria-label="Remove ${esc(s.name)}">remove</button></td></tr>`;
   });
-  if (!samples.length) h += `<tr><td class="l" colspan="16">No files loaded yet.</td></tr>`;
+  if (!samples.length) h += `<tr><td class="l" colspan="17">No files loaded yet.</td></tr>`;
   $('sumTable').innerHTML = h + '</tbody>';
-  let note = 'Height and noise come from the mean spectrum of each sample; ± is the standard deviation of the same measure taken at each grid location separately. Click a row to inspect that sample below.';
+  let note = 'The value comes from the mean spectrum of each sample. ± is the 95% confidence interval of that mean (1.96 × standard deviation over locations ÷ √number of locations): use it to judge whether two samples differ. It assumes locations are independent, so treat it as a lower bound if neighbouring spots sample the same grains. The spread column describes heterogeneity within the sample: the median location and the range holding the middle half of locations. Click a row to inspect that sample below.';
+  if (M.some(m => m.normSat)) note += ' The argon line is near or at the detector ceiling in at least one sample, so dividing by it is unreliable there.';
   if (cal && cal.key !== metricKey()) note += ` The calibration “${cal.name}” was defined for ${cal.metric}, which is not the measure now selected.`;
   if (samples.length === 1) note += ' With one sample loaded, relative abundance is 100% by definition: add more files to compare.';
   $('sumNote').textContent = note;
@@ -896,15 +965,17 @@ function verdictText(s) {
   const c671 = A.lines.Ca671;
   if (c671 && c671.detected) t += `The Ca I 671.77 line beside it is ${sig(c671.net / Math.max(l.net, 1e-9), 2)} times taller, so any window wider than about ±0.5 nm would count calcium as lithium. `;
   if (b && b.verdict !== 'none') {
-    t += `The 610.3 nm peak is ${fmt(b.net)} counts and centred at ${b.cen.toFixed(2)} nm. Ca I 612.22 predicts ${fmt(b.caPred)} counts of calcium there (${fmt(b.caShare * 100)}%). `;
+    t += `The 610.3 nm peak is centred at ${b.cen.toFixed(2)} nm. By area, Ca I 612.22 accounts for ${fmt(b.caShare * 100)}% of it. `;
     if (b.verdict === 'ca') t += `Treat this peak as calcium, not lithium. `;
-    if (b.verdict === 'mixed') t += `Calcium and lithium both contribute; use the excess (${fmt(b.excess)} ± ${fmt(b.excessSd)} counts) with caution. `;
+    if (b.verdict === 'mixed') t += `Calcium and lithium both contribute; the part not explained by calcium is ${sig(b.excess, 3)} ± ${sig(1.96 * b.excessSem, 2)} counts·nm. `;
     if (b.verdict === 'li') t += `Calcium contributes little; the peak is mostly Li I 610.36. `;
-    if (isFinite(b.r612_616) && b.r612_616 > LIBS.CA_612_OVER_616 * 1.1 && b.excess > 0)
-      t += `Ca I 612.22 ÷ 616.22 is ${b.r612_616.toFixed(2)} against ${LIBS.CA_612_OVER_616.toFixed(2)} expected, which points to self-absorption of the stronger calcium lines; the ${fmt(b.excess)} counts left over at 610.3 are better explained by that than by lithium. `;
+    if (b.verdict === 'upper') t += `The ${sig(b.excess, 3)} counts·nm not explained by calcium is only an upper limit on lithium` +
+      (b.selfAbs ? `: Ca I 612.22 ÷ 616.22 is ${b.r612_616.toFixed(2)} against about ${LIBS.CA_612_OVER_616.toFixed(2)} for an optically thin plasma, so the calcium lines are self-absorbed and the calcium prediction is too low` : '') +
+      (b.implausible ? `${b.selfAbs ? '; it is also' : ': it is'} more than half the area of Li I 670.78, which lithium alone could not produce` : '') + '. ';
+    else if (b.selfAbs && b.verdict === 'ca') t += `The calcium lines also show self-absorption (612.22 ÷ 616.22 = ${b.r612_616.toFixed(2)}), so any remainder here is not evidence of lithium. `;
   }
-  t += A.sat === 'ok' ? `No pixel comes within ${fmt(A.opt.warnFrac * 100)}% of the ${fmt(A.opt.ceiling)}-count ceiling.` : A.sat === 'near' ? `${A.nNear} pixel readings are above ${fmt(A.opt.warnFrac * 100)}% of the ceiling.` : `${A.nSat} pixel readings are at the ceiling: lower the laser energy or gate, or use weaker lines.`;
-  if (!A.shiftAuto && A.opt.autoShift) t += ' Too few reference lines were found to estimate a wavelength shift, so none was applied.';
+  t += A.sat === 'ok' ? `No pixel comes within ${fmt(A.opt.warnFrac * 100)}% of the ${fmt(A.opt.ceiling)}-count ceiling.` : A.sat === 'near' ? `${A.nNear} pixel readings are above ${fmt(A.opt.warnFrac * 100)}% of the ceiling.` : `${A.nSat} pixel readings are at the ceiling (brightest at ${A.gwl.toFixed(1)} nm): lower the laser energy or detector gain until this clears, and do not rely on the lines that clip.`;
+  if (!A.shiftAuto && A.opt.autoShift) t += ' No usable reference lines were found to estimate a wavelength shift, so none was applied.';
   return t;
 }
 function renderLines(s) {
@@ -918,12 +989,12 @@ function renderLines(s) {
     if (L.id === 'Ca610') continue;
     const b = A.blend610;
     const st = m.sat !== 'ok' ? satPill(m.sat) : blend ? (b ? pill(...V610[b.verdict]) : '') : m.detected ? (m.snr >= 10 ? pill('good', '✓', 'detected') : pill('warn', '!', 'weak')) : pill('mute', '–', 'not detected');
-    h += `<tr><td class="l">${blend ? 'Li I 610.36 + Ca I 610.27 (unresolved)' : esc(L.label)}</td><td>${blend ? '610.27 / 610.36' : L.wl.toFixed(2)}</td><td>${(blend ? b && b.verdict !== 'none' : m.detected) ? ((blend ? b.cen : m.cen - A.shift)).toFixed(2) : '–'}</td>
+    h += `<tr><td class="l">${blend ? 'Li I 610.36 + Ca I 610.27 (unresolved)' : esc(L.label)}</td><td>${blend ? '610.27 / 610.36' : L.wl.toFixed(2)}</td><td>${(blend ? b && b.verdict !== 'none' : m.detected) ? ((blend ? b.cen : m.cen - m.shift)).toFixed(2) : '–'}</td>
       <td>${fmt(blend && b ? b.net : m.net)}</td><td>${fmt(m.base)}</td><td>${fmt(blend && b ? b.snr : m.snr, 1)}</td><td>${fmt(m.area, 0)}</td><td>${m.locMean > 0 && m.detected ? fmt(m.locSd / m.locMean * 100) + '%' : '–'}</td>
       <td>${fmt(m.rawMax)} <span class="pm">(${fmt(m.rawMax / A.opt.ceiling * 100)}%)</span></td><td class="l">${st}</td></tr>`;
   }
   $('lineTable').innerHTML = h + `</tbody>`;
-  $('acqBody').innerHTML = `<div><span>Wavelength shift applied</span><span>${A.shift >= 0 ? '+' : ''}${A.shift.toFixed(3)} nm (${A.shiftN} lines)</span></div><div><span>Pixels</span><span>${fmt(s.S.wl.length)}, ${s.S.wl[0].toFixed(1)}–${s.S.wl[s.S.wl.length - 1].toFixed(1)} nm</span></div>`
+  $('acqBody').innerHTML = `<div><span>Wavelength shift near 670.8 nm</span><span>${A.shift >= 0 ? '+' : ''}${A.shift.toFixed(3)} nm</span></div><div><span>Shift across the spectrum</span><span>${A.shiftRefs.length ? Math.min(...A.shiftRefs.map(r => r.d)).toFixed(3) + ' to +' + Math.max(...A.shiftRefs.map(r => r.d)).toFixed(3) + ' nm (' + A.shiftN + ' reference lines)' : 'no reference lines found'}</span></div><div><span>Pixels</span><span>${fmt(s.S.wl.length)}, ${s.S.wl[0].toFixed(1)}–${s.S.wl[s.S.wl.length - 1].toFixed(1)} nm</span></div>`
     + s.S.settings.map(x => `<div><span>${esc(x.name)}</span><span>${x.varies ? 'varies by location' : sig(x.value, 6)}</span></div>`).join('');
 }
 
@@ -1081,8 +1152,15 @@ async function loadVarCsv(f) {
   const rows = parseCsv((await f.text()).replace(/^﻿/, ''));
   if (rows.length < 2 || rows[0].length < 2) { $('msg').textContent = f.name + ': expected a header row and at least two columns (sample, then one or more values).'; return; }
   const head = rows[0].map(h => h.trim()), names = head.slice(1);
-  const base = (n) => n.replace(/\s*[\(\[].*[\)\]]\s*$/, '').trim().toLowerCase();
-  const unitIn = (n) => ((n.match(/[\(\[]\s*(mm|cm|m)\s*[\)\]]/i) || [])[1] || '').toLowerCase();
+  const base = (n) => { const b = n.replace(/\s*[\(\[].*[\)\]]\s*$/, '').trim().toLowerCase(); return /^depth[\s_-]*(mm|cm|m|mbsf)?$/.test(b) ? 'depth' : b; };
+  const badUnits = [];
+  const unitIn = (n) => {   // mm, cm, m (also "m bsf", "mbsf"); anything else is reported, not guessed
+    const inPar = (n.match(/[\(\[]\s*([^\)\]]*)[\)\]]/) || [])[1], tail = (n.trim().toLowerCase().match(/^depth[\s_-]+(mm|cm|m|mbsf)$/) || [])[1];
+    const raw = (inPar !== undefined ? inPar : tail || '').trim().toLowerCase(); if (!raw) return '';
+    const m = raw.match(/^(mm|cm|m)(\s*bsf)?$/); if (m) return m[1];
+    badUnits.push(raw); return '';
+  };
+  const numOf = (t) => Number(/^-?\d+,\d+$/.test(t) ? t.replace(',', '.') : t);
   const unused = (v) => !Object.values(vals).some(o => o && isFinite(o[v]));
   // where each CSV column goes; depth is converted to the page's depth unit
   const target = names.map(n => {
@@ -1095,7 +1173,7 @@ async function loadVarCsv(f) {
   for (const r of rows.slice(1)) {
     const k = keyOf(r[0] || ''); if (!k) continue;
     const o = vals[k] || (vals[k] = {});
-    target.forEach((tg, j) => { const t = (r[j + 1] || '').trim(), x = Number(t); if (tg && t !== '' && isFinite(x)) o[tg.name] = Number((x * tg.f).toPrecision(10)); });
+    target.forEach((tg, j) => { const t = (r[j + 1] || '').trim(), x = numOf(t); if (tg && t !== '' && isFinite(x)) o[tg.name] = Number((x * tg.f).toPrecision(10)); });
     if (known.has(k)) matched++; else unknown.push(r[0].trim());
   }
   saveVars(); renderVars();
@@ -1103,7 +1181,8 @@ async function loadVarCsv(f) {
   if (MODE === 'experiment' && conds.length === 1 && !$('relX').value) $('relX').value = conds[0].name;
   drawRel();
   $('msg').textContent = `${f.name}: values for ${matched} loaded sample${matched === 1 ? '' : 's'}` +
-    (unknown.length ? `; ${unknown.length} row${unknown.length === 1 ? '' : 's'} kept for files not loaded yet (${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ', …' : ''}).` : '.');
+    (unknown.length ? `; ${unknown.length} row${unknown.length === 1 ? '' : 's'} kept for files not loaded yet (${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ', …' : ''}).` : '.') +
+    (badUnits.length ? ` Depth unit "${badUnits[0]}" was not recognised, so those depths were read as ${depthUnit}: use mm, cm or m in the header.` : '');
   $('msg').style.color = 'var(--ink2)'; setTimeout(() => { $('msg').style.color = ''; }, 8000);
 }
 $('varTpl').onclick = () => {
@@ -1173,7 +1252,7 @@ function drawRel() {
   if (MODE === 'core') return drawProfile();
   const xv = MODE === 'experiment' ? $('relX').value : '', numeric = !!xv;
   $('relSortL').classList.toggle('hide', numeric); $('relLineL').classList.toggle('hide', !numeric); $('relFitL').classList.toggle('hide', !numeric);
-  $('relNote').textContent = 'Large markers are sample means with ± one standard deviation across grid locations; small dots are individual locations' + (numeric ? '.' : ', spread sideways so they don\u2019t overlap.') + ' Hollow markers mean Li I 670.78 was not detected above noise in that sample.';
+  $('relNote').textContent = 'Large markers are sample values with their 95% confidence interval; small dots are individual locations' + (numeric ? '.' : ', spread sideways so they don\u2019t overlap.') + ' Hollow markers mean Li I 670.78 was not detected above noise in that sample.';
   const cal = activeCal(), M = samples.map(metric), refV = relRef(M);
   const what = cal ? `Lithium, ${cal.unit} (${cal.name})` : 'Relative lithium, from ' + metricName().replace(/ \((counts|counts·nm)\)$/, '');
   $('relHead').textContent = numeric ? `${what}, against ${xv}` : `${what}, by sample`;
@@ -1300,7 +1379,7 @@ function drawProfile() {
   canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
   relPts = [];
   $('relSortL').classList.add('hide'); $('relLineL').classList.remove('hide'); $('relFitL').classList.add('hide');
-  $('relNote').textContent = 'Depth increases downward. Large markers are sample means with ± one standard deviation across grid locations; small dots are individual locations. Hollow markers mean Li I 670.78 was not detected above noise in that sample.';
+  $('relNote').textContent = 'Depth increases downward. Large markers are sample values with their 95% confidence interval; small dots are individual locations. Hollow markers mean Li I 670.78 was not detected above noise in that sample.';
   const font = (px, wt = 400) => `${wt} ${px}px "EB Garamond", Garamond, serif`, ink2 = css('--ink2'), dn = depthName();
   const cal = activeCal(), M = samples.map(metric), refV = relRef(M);
   $('relHead').textContent = (cal ? `Lithium, ${cal.unit} (${cal.name})` : 'Relative lithium') + ' down the core';
@@ -1352,10 +1431,16 @@ function drawScatter() {
   $('scFitWrap').classList.add('hide');
   if (!el || !samples.length) { $('scHead').textContent = 'Lithium against another element'; ctx.fillText(samples.length ? 'Pick at least one element in the table above.' : 'No files loaded yet.', W / 2, H / 2); return; }
   const L = lineFor(el); $('scHead').textContent = 'Li I 670.78 against ' + L.label;
-  const showLocs = $('scLocs').checked, data = [];
+  const showLocs = $('scLocs').checked, data = [], key = $('mMeasure').value, useAr = $('mNorm').value === 'Ar811';
+  const unit = useAr ? ' ÷ Ar I 811.53' : key === 'net' ? ' height, counts' : ' area, counts·nm', tick = (v) => useAr ? sig(v, 3) : Math.round(v).toLocaleString('en-US');
+  $('scFitNote').textContent = '';
   for (const s of samples) {
     const m = s.A.lines[L.id], li = s.A.lines.Li670; if (!m || !li) continue;
-    data.push({ s, x: m.net, y: li.net, sx: m.locSd, sy: li.locSd, locs: m.per.map((q, i) => ({ x: q.net, y: li.per[i].net, name: s.S.locs[i].name })) });
+    const ar = useAr ? s.A.lines.Ar811 : null; if (useAr && (!ar || L.id === 'Ar811')) continue;
+    const dv = (q, i) => ar ? q[key] / ar.per[i][key] : q[key];
+    const locs = m.per.map((q, i) => ({ x: dv(q, i), y: dv(li.per[i], i), name: s.S.locs[i].name })), n = locs.length;
+    const sx = LIBS.stats(locs.map(q => q.x)), sy = LIBS.stats(locs.map(q => q.y));
+    data.push({ s, x: ar ? m[key] / ar[key] : m[key], y: ar ? li[key] / ar[key] : li[key], sx: n > 1 ? 1.96 * sx.sem : 0, sy: n > 1 ? 1.96 * sy.sem : 0, locs });
   }
   if (!data.length) { ctx.fillText('These lines are outside the measured range.', W / 2, H / 2); return; }
   let xa = 0, xb = 0, ya = 0, yb = 0;
@@ -1369,12 +1454,12 @@ function drawScatter() {
   ctx.font = font(13.5); ctx.lineWidth = 1;
   const sy = step(yb - ya, 5), sx = step(xb - xa, Math.max(3, Math.floor(W / 110)));
   ctx.textAlign = 'right';
-  for (let v = Math.ceil(ya / sy) * sy; v <= yb; v += sy) { ctx.strokeStyle = css('--rule2'); ctx.beginPath(); ctx.moveTo(P.l, Y(v)); ctx.lineTo(W - P.r, Y(v)); ctx.stroke(); ctx.fillText(Math.round(v).toLocaleString('en-US'), P.l - 6, Y(v)); }
+  for (let v = Math.ceil(ya / sy) * sy; v <= yb; v += sy) { ctx.strokeStyle = css('--rule2'); ctx.beginPath(); ctx.moveTo(P.l, Y(v)); ctx.lineTo(W - P.r, Y(v)); ctx.stroke(); ctx.fillText(tick(v), P.l - 6, Y(v)); }
   ctx.textAlign = 'center'; ctx.textBaseline = 'top';
-  for (let v = Math.ceil(xa / sx) * sx; v <= xb; v += sx) { ctx.strokeStyle = css('--rule2'); ctx.beginPath(); ctx.moveTo(X(v), P.t); ctx.lineTo(X(v), H - P.b); ctx.stroke(); ctx.fillText(Math.round(v).toLocaleString('en-US'), X(v), H - P.b + 6); }
+  for (let v = Math.ceil(xa / sx) * sx; v <= xb; v += sx) { ctx.strokeStyle = css('--rule2'); ctx.beginPath(); ctx.moveTo(X(v), P.t); ctx.lineTo(X(v), H - P.b); ctx.stroke(); ctx.fillText(tick(v), X(v), H - P.b + 6); }
   ctx.strokeStyle = css('--rule'); ctx.beginPath(); ctx.moveTo(P.l, P.t); ctx.lineTo(P.l, H - P.b); ctx.lineTo(W - P.r, H - P.b); ctx.stroke();
-  ctx.fillText(L.label + ' height, counts', (P.l + W - P.r) / 2, H - 20);
-  ctx.save(); ctx.translate(11, (P.t + H - P.b) / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText('Li I 670.78 height, counts', 0, 0); ctx.restore();
+  ctx.fillText(L.label + unit, (P.l + W - P.r) / 2, H - 20);
+  ctx.save(); ctx.translate(11, (P.t + H - P.b) / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText('Li I 670.78' + unit, 0, 0); ctx.restore();
   for (const d of data) {
     const col = css('--s' + d.s.slot);
     if (showLocs) { ctx.fillStyle = col; ctx.globalAlpha = 0.45; for (const q of d.locs) { ctx.beginPath(); ctx.arc(X(q.x), Y(q.y), 3.2, 0, 6.3); ctx.fill(); scPts.push({ px: X(q.x), py: Y(q.y), t: d.s.name, sub: q.name, x: q.x, y: q.y, col }); } ctx.globalAlpha = 1; }
@@ -1395,10 +1480,12 @@ function drawScatter() {
     if (all) { ctx.strokeStyle = css('--ink'); ctx.setLineDash([6, 4]); ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(X(all.x0), Y(all.m * all.x0 + all.b)); ctx.lineTo(X(all.x1), Y(all.m * all.x1 + all.b)); ctx.stroke(); ctx.setLineDash([]); }
     ctx.restore();
     const row = (name, chip, f) => `<tr><td class="l nm">${chip}${esc(name)}</td>${f ? `<td>${f.n}</td><td>${sig(f.m, 3)}</td><td>${sig(f.b, 3)}</td><td>${isFinite(f.r2) ? f.r2.toFixed(2) : '–'}</td>` : '<td colspan="4" class="l"><span class="nd">too few points, or no spread in x</span></td>'}</tr>`;
-    $('scFitTable').innerHTML = `<thead><tr><th class="l">Fit of Li I 670.78 against ${esc(L.label)}</th><th>points</th><th>slope</th><th>intercept (counts)</th><th>r²</th></tr></thead><tbody>` +
+    $('scFitTable').innerHTML = `<thead><tr><th class="l">Fit of Li I 670.78 against ${esc(L.label)}</th><th>points</th><th>slope</th><th>intercept</th><th>r²</th></tr></thead><tbody>` +
       fits.map(({ d, f }) => row(d.s.name + ' (grid locations)', `<span class="chip" style="background:var(--s${d.s.slot})"></span>`, f)).join('') +
       (data.length >= 3 ? row('All sample means (dashed)', '', all) : '') + '</tbody>';
     $('scFitWrap').classList.remove('hide');
+    $('scFitNote').textContent = 'Read the per-sample fits with care. Within one sample every line brightens and dims together from shot to shot, so a positive slope and a high r² appear even when the two elements are unrelated' +
+      (useAr ? '; dividing by argon, as chosen above, removes part of that.' : '. Choose "divided by Ar I 811.53" above to remove part of that.') + ' Both axes are noisy, which makes ordinary least-squares slopes too shallow. The dashed fit across sample means is the one that speaks to composition.';
   }
 }
 (() => {
@@ -1407,7 +1494,7 @@ function drawScatter() {
     const r = canvas.getBoundingClientRect(), px = e.clientX - r.left, py = e.clientY - r.top; let best = null, bd = 14 * 14;
     for (const q of scPts) { const d = (q.px - px) ** 2 + (q.py - py) ** 2; if (d < bd || (q.big && d < 14 * 14 && best && !best.big)) { best = q; bd = d; } }
     if (!best) { tip.style.display = 'none'; return; }
-    tip.innerHTML = `<div><span class="chip" style="background:${best.col}"></span><strong>${esc(best.t)}</strong></div><div>${esc(best.sub)}</div><div>${esc(canvas._label)}: ${fmt(best.x)}</div><div>Li I 670.78: ${fmt(best.y)}</div>`;
+    tip.innerHTML = `<div><span class="chip" style="background:${best.col}"></span><strong>${esc(best.t)}</strong></div><div>${esc(best.sub)}</div><div>${esc(canvas._label)}: ${sig(best.x, 4)}</div><div>Li I 670.78: ${sig(best.y, 4)}</div>`;
     tip.style.display = 'block';
     const tw = tip.offsetWidth; tip.style.left = (canvas.offsetLeft + (best.px + 14 + tw > r.width ? best.px - tw - 12 : best.px + 14)) + 'px'; tip.style.top = (canvas.offsetTop + Math.max(0, best.py - 20)) + 'px';
   });
@@ -1672,9 +1759,9 @@ const MAP = (() => {
       const li = s.A.lines.Li670; if (!li) continue;
       let m = null; if (key.startsWith('el:') || key.startsWith('ratio:')) { m = s.A.lines[lineFor(key.split(':')[1]).id]; if (!m) continue; }
       const per = li.per.map((p, i) => {
-        if (key === 'li' || key === 'lirel') return { v: p.net, det: p.snr >= snr };
-        if (key.startsWith('el:')) return { v: m.per[i].net, det: m.per[i].snr >= snr };
-        return { v: m.per[i].net > 0 ? p.net / m.per[i].net : NaN, det: p.snr >= snr && m.per[i].snr >= snr };
+        if (key === 'li' || key === 'lirel') return { v: p.net, det: p.snr >= snr && p.isMax };
+        if (key.startsWith('el:')) return { v: m.per[i].net, det: m.per[i].snr >= snr && m.per[i].isMax };
+        return { v: m.per[i].net > 0 ? p.net / m.per[i].net : NaN, det: p.snr >= snr && p.isMax && m.per[i].snr >= snr && m.per[i].isMax };
       });
       const P = positions(s), c = cfg(s);
       if (P) per.forEach((q, i) => out.push({ s, i, X: P[i][0], Y: P[i][1], v: q.v, det: q.det, name: s.S.locs[i].name }));
@@ -1702,10 +1789,12 @@ const MAP = (() => {
   const ys = () => $('mapYup').checked ? -1 : 1;
   const toS = (X, Y, W, H) => [W / 2 + (X - view.cx) * view.k, H / 2 + ys() * (Y - view.cy) * view.k];
   const toStage = (x, y, W, H) => [view.cx + (x - W / 2) / view.k, view.cy + ys() * (y - H / 2) / view.k];
-  function draw() {
+  let mq = false;
+  const panDraw = () => { if (mq) return; mq = true; requestAnimationFrame(() => { mq = false; draw(true); }); };   // while panning or zooming: one redraw per frame, reusing the spot values
+  function draw(light) {
     const dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight; if (!W) return;
     canvas.width = W * dpr; canvas.height = H * dpr; const ctx = canvas.getContext('2d'); ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
-    spotsCache = spots(); if (!view) fit();
+    if (light !== true || !spotsCache.length) spotsCache = spots(); if (!view) fit();
     ctx.fillStyle = css('--rule2'); ctx.fillRect(0, 0, W, H);
     for (const L of layers) if (L.show && L.M) {
       const M = L.M, k = view.k, s = ys();
@@ -1736,7 +1825,7 @@ const MAP = (() => {
     $('mapHead').textContent = 'Map of ' + (opt ? opt[1] : 'Li I 670.78');
     $('mapLegend').innerHTML = vals.length ? `<span>${sig(lo, 3)}${esc(unitOf())}</span><span class="bar-grad" style="background:linear-gradient(90deg,${R.join(',')})"></span><span>${sig(hi, 3)}${esc(unitOf())}</span>` +
       layers.filter(L => L.kind === 'xrf' && L.show && L.M).slice(0, 1).map(L => `<span style="margin-left:18px">${esc(L.name)}</span><span class="bar-grad" style="background:linear-gradient(90deg,${XRF_RAMP.join(',')})"></span><span>${sig(L.lo, 3)}–${sig(L.hi, 3)} ${esc(L.unit)}</span>`).join('') : '';
-    drawCmp();
+    if (light !== true) drawCmp();
   }
   // pan, zoom, hover
   let drag = null;
@@ -1744,7 +1833,7 @@ const MAP = (() => {
   canvas.addEventListener('pointerup', () => { drag = null; canvas.style.cursor = ''; });
   canvas.addEventListener('pointermove', (e) => {
     const rc = canvas.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top;
-    if (drag) { view.cx = drag.cx - (e.clientX - drag.x) / view.k; view.cy = drag.cy - ys() * (e.clientY - drag.y) / view.k; tip.style.display = 'none'; draw(); return; }
+    if (drag) { view.cx = drag.cx - (e.clientX - drag.x) / view.k; view.cy = drag.cy - ys() * (e.clientY - drag.y) / view.k; tip.style.display = 'none'; panDraw(); return; }
     const [X, Y] = toStage(x, y, rc.width, rc.height); $('mapCoord').textContent = `cursor at X ${X.toFixed(3)}, Y ${Y.toFixed(3)} mm`;
     let best = null, bd = Infinity; for (const h of hits) { const d = Math.hypot(h.x - x, h.y - y); if (d < h.r + 6 && d < bd) { best = h; bd = d; } }
     if (!best) { tip.style.display = 'none'; return; }
@@ -1757,7 +1846,7 @@ const MAP = (() => {
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault(); const rc = canvas.getBoundingClientRect(), x = e.clientX - rc.left, y = e.clientY - rc.top, [X, Y] = toStage(x, y, rc.width, rc.height);
     view.k *= Math.exp(-e.deltaY * 0.0015); view.k = Math.max(1e-2, Math.min(1e6, view.k));
-    view.cx = X - (x - rc.width / 2) / view.k; view.cy = Y - ys() * (y - rc.height / 2) / view.k; draw();
+    view.cx = X - (x - rc.width / 2) / view.k; view.cy = Y - ys() * (y - rc.height / 2) / view.k; panDraw();
   }, { passive: false });
   canvas.addEventListener('dblclick', () => { fit(); draw(); });
   $('mapFit').onclick = () => { fit(); draw(); };
@@ -1860,15 +1949,15 @@ function summaryCsv() {
   const ids = LIBS.LINES.filter(L => L.id !== 'Li610' && L.id !== 'Ca610').map(L => L.id);
   const VV = allVars();
   const head = ['sample', 'file', ...VV, 'grid_locations', 'wavelength_shift_nm', 'li670_height', 'li670_height_sd_locations', 'li670_signal_to_noise', 'li670_detected', 'li670_area',
-    'compare_measure', 'compare_value', 'compare_sd', 'relative_percent', ...(cal ? ['calibration', 'concentration_' + cal.unit] : []),
-    'f610_height', 'f610_centre_nm', 'ca612_height', 'ca_predicted_at_610', 'f610_excess', 'f610_excess_sd', 'f610_fraction_calcium', 'f610_assignment', 'ca612_over_ca616',
+    'compare_measure', 'compare_value', 'compare_ci95', 'locations_median', 'locations_q1', 'locations_q3', 'locations_sd', 'relative_percent', ...(cal ? ['calibration', 'concentration_' + cal.unit] : []),
+    'f610_height', 'f610_centre_nm', 'f610_area', 'ca612_area', 'ca_predicted_area_at_610', 'f610_excess_area', 'f610_excess_sd', 'f610_fraction_calcium', 'f610_assignment', 'ca612_over_ca616',
     'max_counts', 'max_counts_nm', 'ceiling_counts', 'saturation', ...ids.map(i => i + '_height'), ...ids.map(i => i + '_snr')];
   const r6 = (v) => isFinite(v) ? Number(v.toPrecision(6)) : '';
   const rows = samples.map((s, i) => {
     const A = s.A, l = A.lines.Li670 || {}, b = A.blend610 || {};
     return [s.name, s.fileName, ...VV.map(v => r6(getVal(s, v))), s.S.locs.length, r6(A.shift), r6(l.net), r6(l.locSd), r6(l.snr), l.detected ? 'yes' : 'no', r6(l.area),
-      metricName(), r6(M[i].v), r6(M[i].sd), r6(M[i].v / refV * 100), ...(cal ? [cal.name, r6((M[i].v - cal.intercept) / cal.slope)] : []),
-      r6(b.net), r6(b.cen), r6((A.lines.Ca612 || {}).net), r6(b.caPred), r6(b.excess), r6(b.excessSd), r6(b.caShare), b.verdict || '', r6(b.r612_616),
+      metricName(), r6(M[i].v), r6(M[i].ci), r6(M[i].sp.med), r6(M[i].sp.q1), r6(M[i].sp.q3), r6(M[i].sp.sd), r6(M[i].v / refV * 100), ...(cal ? [cal.name, r6((M[i].v - cal.intercept) / cal.slope)] : []),
+      r6(b.net), r6(b.cen), r6(b.area), r6((A.lines.Ca612 || {}).area), r6(b.caPred), r6(b.excess), r6(b.excessSd), r6(b.caShare), b.verdict || '', r6(b.r612_616),
       r6(A.gmax), r6(A.gwl), A.opt.ceiling, A.sat, ...ids.map(k => r6((A.lines[k] || {}).net)), ...ids.map(k => r6((A.lines[k] || {}).snr))];
   });
   return LIBS.toCsvRows([head, ...rows]);
@@ -1924,10 +2013,10 @@ function makePlot(canvas, cfg) {
     // line markers
     const sel = samples.find(s => s.id === selected) || samples[0];
     if (sel && x1 - x0 < 90) {
-      const sh = sel.A.shift; let lastX = -1e9, rowi = 0; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
-      const vis = LIBS.LINES.filter(L => L.wl + sh > x0 && L.wl + sh < x1).sort((a, b) => a.wl - b.wl);
+      const sh = 0, at = sel.A.shiftAt; let lastX = -1e9, rowi = 0; ctx.textBaseline = 'top'; ctx.textAlign = 'left';
+      const vis = LIBS.LINES.filter(L => L.wl > x0 - 0.2 && L.wl < x1 + 0.2).sort((a, b) => a.wl - b.wl);
       for (const L of vis) {
-        const x = X(L.wl + sh), li = L.role === 'li';
+        const x = X(L.wl + at(L.wl)), li = L.role === 'li';
         ctx.strokeStyle = li ? css('--ink') : css('--ink3'); ctx.setLineDash(li ? [5, 3] : [2, 3]); ctx.lineWidth = li ? 1.3 : 1;
         ctx.beginPath(); ctx.moveTo(x, P.t - 2); ctx.lineTo(x, H - P.b); ctx.stroke(); ctx.setLineDash([]);
         ctx.font = font(13.5, li ? 600 : 400); const w = ctx.measureText(L.label).width;
