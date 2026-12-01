@@ -232,8 +232,7 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
       <button class="mini" id="exCsv">Download this table (.csv)</button>
     </div>
     <div id="exFilters" style="display:flex;flex-direction:column;gap:4px"></div>
-    <div class="plot wide"><h3 id="exHead">Lithium against the conditions</h3><canvas id="pExp" style="cursor:default;height:420px"></canvas><div class="tip"></div>
-      <div class="legend" id="exLegend"></div></div>
+    <div class="plot wide"><h3 id="exHead">Lithium against the conditions</h3><div class="legend" id="exLegend"></div><canvas id="pExp" style="cursor:default;height:440px"></canvas><div class="tip"></div></div>
     <p class="small" id="exNote"></p>
     <div class="tablewrap hide" id="kinWrap"><table id="kinTable"></table></div>
     <p class="small hide" id="kinNote">Each series is fitted three ways, weighting every point by its uncertainty: no change, a straight line, and a first-order approach to a plateau, value = plateau + (start − plateau) × e<sup>−k·t</sup>. The verdict says which the data support (lower AIC by at least 2). The range on k is a 95% interval found by trying every k and keeping those that fit almost as well as the best; "not pinned down" means a straight line, or a step, fits as well, so no rate can be quoted. A first-order fit needs at least four time points. Scatter beyond 1 means the points disagree by more than their error bars, usually run-to-run differences that the within-sample uncertainty does not capture: replicate runs are the remedy.</p>
@@ -1555,11 +1554,23 @@ function drawExp() {
     }
     if (rows.some(r => !isFinite(val(r, ck)))) legend += `<span><span class="chip" style="background:var(--s9)"></span>no value</span>`;
   }
+  const fitOn = $('exFit').value !== 'none', mark = (w, o) => `<span style="display:inline-block;width:22px;border-top:${w}px solid var(--ink2);opacity:${o};vertical-align:middle;margin-right:6px"></span>`;
+  if (ck === 'sample') legend = `<span>Colour: one per sample (see the table above)</span>`;
+  legend += (gk !== 'none' ? `<span>${mark(fitOn ? 1 : 2, fitOn ? 0.6 : 1)}runs joined in order</span>` : '') + (fitOn ? `<span>${mark(3, 1)}fitted line</span>` : '') +
+    `<span><span style="display:inline-block;width:9px;border-left:1.5px solid var(--ink);height:12px;vertical-align:middle;margin:0 4px 0 6px"></span>95% confidence interval</span>` +
+    (rows.some(r => !r.det) ? `<span><span class="chip" style="background:var(--panel);border:2px solid var(--ink2);border-radius:50%"></span>lithium not detected</span>` : '');
   $('exLegend').innerHTML = legend;
   // ranges
   const ext = (k, withErr) => { let a = Infinity, b = -Infinity; for (const r of rows) { const vs = k === 'li' && withErr ? [r.lo, r.hi, r.li] : [val(r, k)]; for (const v of vs) if (isFinite(v)) { a = Math.min(a, v); b = Math.max(b, v); } } if (k === 'li') a = Math.min(a, 0); const p = b > a ? (b - a) * 0.07 : Math.max(Math.abs(a) * 0.1, 1); return [k === 'li' && a === 0 ? 0 : a - p, b + p]; };
   const [xa, xb] = ext(xk, true), [ya, yb] = ext(yk, true);
-  const P = { l: 76, r: 18, t: 14, b: 48 }, X = (v) => P.l + (v - xa) / (xb - xa) * (W - P.l - P.r), Y = (v) => H - P.b - (v - ya) / (yb - ya) * (H - P.t - P.b);
+  const gKeys = gk === 'none' ? [] : gk === 'others' ? vars.filter(v => v !== xk && v !== yk) : [gk], groups = new Map();
+  for (const r of rows) { const k = gKeys.map(v => exKey(r.c[v])).join('|'); (groups.get(k) || groups.set(k, []).get(k)).push(r); }
+  const gName = (g) => gKeys.length ? gKeys.filter(v => v !== ck).map(v => `${v.replace(/\s*\(.*\)$/, '')} ${exKey(g[0].c[v])}`).join(', ') : '';
+  const fullName = (g) => gKeys.length ? gKeys.map(v => `${v.replace(/\s*\(.*\)$/, '')} ${exKey(g[0].c[v])}`).join(', ') : 'all shown runs';
+  const series = [...groups.values()].filter(g => g.length >= 2), labelEnds = gk !== 'none' && series.length <= 16 && series.some(g => gName(g));
+  ctx.font = font(13);
+  const labW = labelEnds ? Math.min(190, Math.max(...series.map(g => ctx.measureText(gName(g)).width))) + 14 : 0;
+  const P = { l: 76, r: 18 + labW, t: 14, b: 48 }, X = (v) => P.l + (v - xa) / (xb - xa) * (W - P.l - P.r), Y = (v) => H - P.b - (v - ya) / (yb - ya) * (H - P.t - P.b);
   const step = (span, n) => { const r = span / n, p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; };
   ctx.font = font(13.5); ctx.lineWidth = 1; ctx.fillStyle = ink2;
   const sy = step(yb - ya, 5), sx = step(xb - xa, Math.max(3, Math.floor(W / 110)));
@@ -1573,8 +1584,7 @@ function drawExp() {
   // lines joining runs that share conditions
   let nGroups = 0; const fitMode = $('exFit').value, kin = [];
   {
-    const keys = gk === 'none' ? [] : gk === 'others' ? vars.filter(v => v !== xk && v !== yk) : [gk], groups = new Map();
-    for (const r of rows) { const k = keys.map(v => exKey(r.c[v])).join('|'); (groups.get(k) || groups.set(k, []).get(k)).push(r); }
+    const ends = [];
     for (const g of groups.values()) {
       if (g.length < 2) continue; g.sort((a, b) => val(a, xk) - val(b, xk));
       const cols = new Set(g.map(colorOf)), col = cols.size === 1 ? [...cols][0] : css('--ink3');
@@ -1584,10 +1594,21 @@ function drawExp() {
       }
       if (fitMode !== 'none') {
         const f = kinFit(g.map(r => ({ t: val(r, xk), y: val(r, yk), s: yk === 'li' ? (r.hi - r.li) / 1.96 : 1 })));
-        const name = keys.length ? keys.map(v => `${v.replace(/\s*\(.*\)$/, '')} ${exKey(g[0].c[v])}`).join(', ') : 'all shown runs';
-        kin.push({ name, col, f });
+        kin.push({ name: fullName(g), col, f });
         const m = f && (fitMode === 'best' ? f[f.pick] : f[fitMode]);
-        if (m) { ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.beginPath(); for (let i = 0; i <= 80; i++) { const x = f.t0 + (f.t1 - f.t0) * i / 80, y = m.f(x); i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)); } ctx.stroke(); }
+        if (m) { ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.beginPath(); for (let i = 0; i <= 80; i++) { const x = f.t0 + (f.t1 - f.t0) * i / 80, y = m.f(x); i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)); } ctx.stroke(); g._endY = Y(m.f(f.t1)); }
+      }
+      if (labelEnds && gName(g)) { const last = g[g.length - 1]; ends.push({ y: g._endY !== undefined ? g._endY : Y(val(last, yk)), x: X(val(last, xk)), t: gName(g), col }); delete g._endY; }
+    }
+    // name each series at the right-hand end of its line, nudged apart so labels do not overlap
+    if (ends.length) {
+      ends.sort((a, b) => a.y - b.y); const gap = 15; ends.forEach(e => e.ly = e.y);
+      for (let i = 1; i < ends.length; i++) if (ends[i].ly < ends[i - 1].ly + gap) ends[i].ly = ends[i - 1].ly + gap;
+      const over = ends[ends.length - 1].ly - (H - P.b - 4); if (over > 0) { ends.forEach(e => e.ly -= over); for (let i = ends.length - 2; i >= 0; i--) if (ends[i].ly > ends[i + 1].ly - gap) ends[i].ly = ends[i + 1].ly - gap; }
+      const lx = W - P.r + 12; ctx.font = font(13); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      for (const e of ends) {
+        ctx.strokeStyle = e.col; ctx.lineWidth = 1; ctx.globalAlpha = 0.7; ctx.beginPath(); ctx.moveTo(e.x + 8, e.y); ctx.lineTo(lx - 3, e.ly); ctx.stroke(); ctx.globalAlpha = 1;
+        ctx.fillStyle = css('--ink'); ctx.fillText(e.t, lx, e.ly, labW - 2);
       }
     }
   }
