@@ -22,6 +22,7 @@ What it does:
 - Flags peaks near the detector ceiling and flat-topped peaks.
 - Maps the LIBS spots in stage coordinates over microscope images and micro-XRF maps. Images are registered either by pixel size and corner position or by clicking points of known stage position; spot positions come from the file when it records them, or from a grid you describe (columns, spacing, row-by-row or back-and-forth). Spots are coloured by lithium, a companion element, or a ratio, and can be compared with the micro-XRF value under each spot.
 - Micro-XRF maps: a CSV/TXT table of numbers (one map row per line) or a greyscale PNG/JPEG.
+- Experiment view: plot any two of lithium and the conditions against each other, colour by a third, join runs that share conditions, and tick which values to include.
 - Tracks companion elements chosen from a periodic table, and plots lithium against any of them.
 
 How lines are measured:

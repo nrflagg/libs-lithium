@@ -210,7 +210,7 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
       <div class="tablewrap"><table id="varTable"></table></div>
     </details>
     <div class="row">
-      <label data-modes="experiment">x-axis <select id="relX"></select></label>
+      <label class="hide">x-axis <select id="relX"></select></label>
       <label id="relSortL">Order <select id="relSort"><option value="load">as loaded</option><option value="desc">highest first</option><option value="name">by name</option></select></label>
       <label><input type="checkbox" id="relLocs" checked> show each grid location</label>
       <label id="relLineL"><input type="checkbox" id="relLine"> <span id="relLineT">connect points in x order</span></label>
@@ -218,6 +218,22 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
     </div>
     <div class="plot wide" id="relPlot"><h3 id="relHead">Relative lithium by sample</h3><canvas id="pRel" style="cursor:default"></canvas><div class="tip"></div></div>
     <p class="small" id="relNote">Large markers are sample values with their 95% confidence interval; small dots are individual locations, spread sideways so they don't overlap. Hollow markers mean Li I 670.78 was not detected above noise in that sample.</p>
+  </section>
+
+  <section data-modes="experiment">
+    <h2>How does lithium change with the conditions?</h2>
+    <p class="small">Each point is one sample (one run). Choose what goes on each axis and what sets the colour, join runs that share conditions, and tick which values to include.</p>
+    <div class="row">
+      <label>Across <select id="exX"></select></label>
+      <label>Up <select id="exY"></select></label>
+      <label>Colour by <select id="exC"></select></label>
+      <label>Join runs that share <select id="exG"></select></label>
+      <button class="mini" id="exCsv">Download this table (.csv)</button>
+    </div>
+    <div id="exFilters" style="display:flex;flex-direction:column;gap:4px"></div>
+    <div class="plot wide"><h3 id="exHead">Lithium against the conditions</h3><canvas id="pExp" style="cursor:default;height:420px"></canvas><div class="tip"></div>
+      <div class="legend" id="exLegend"></div></div>
+    <p class="small" id="exNote"></p>
   </section>
 
   <section>
@@ -974,7 +990,7 @@ function render() {
 
   // sample selector
   $('selSample').innerHTML = samples.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join(''); if (sel) $('selSample').value = sel.id;
-  renderLines(sel); renderComp(); renderVars(); drawRel(); MAP.refresh(); plots.forEach(p => p.draw());
+  renderLines(sel); renderComp(); renderVars(); drawRel(); drawExp(); MAP.refresh(); plots.forEach(p => p.draw());
   $('zipBtn').disabled = $('sumBtn').disabled = !samples.length;
 }
 function verdictText(s) {
@@ -1121,7 +1137,7 @@ const TO_CM = { mm: 0.1, cm: 1, m: 100 };
 $('depthUnit').onchange = () => {   // convert stored depths so nothing is mislabelled
   const old = depthName(), nu = $('depthUnit').value, f = TO_CM[depthUnit] / TO_CM[nu];
   for (const o of Object.values(vals)) if (o && isFinite(o[old])) { o[`depth (${nu})`] = Number((o[old] * f).toPrecision(10)); delete o[old]; }
-  depthUnit = nu; saveVars(); renderVars(); drawRel();
+  depthUnit = nu; saveVars(); renderVars(); drawRel(); drawExp();
 };
 function renderVars() {
   const prev = $('relX').value;
@@ -1142,11 +1158,11 @@ $('varTable').addEventListener('input', (e) => {
   inp.classList.toggle('bad', t !== '' && !isFinite(x));
   const o = vals[inp.dataset.k] || (vals[inp.dataset.k] = {});
   if (t === '' || !isFinite(x)) delete o[v]; else o[v] = x;
-  saveVars(); drawRel();
+  saveVars(); drawRel(); drawExp();
 });
 $('varTable').addEventListener('click', (e) => {
   const b = e.target.closest('[data-vdel]'); if (!b) return;
-  vars.splice(+b.dataset.vdel, 1); saveVars(); renderVars(); drawRel();
+  vars.splice(+b.dataset.vdel, 1); saveVars(); renderVars(); drawRel(); drawExp();
 });
 $('varAdd').onclick = () => {
   const n = $('varName').value.trim(); if (!n) { $('msg').textContent = 'Type a name for the new condition first.'; return; }
@@ -1200,7 +1216,7 @@ async function loadVarCsv(f) {
   saveVars(); renderVars();
   const conds = target.filter(t => t && t.name !== depthName());
   if (MODE === 'experiment' && conds.length === 1 && !$('relX').value) $('relX').value = conds[0].name;
-  drawRel();
+  drawRel(); drawExp();
   $('msg').textContent = `${f.name}: values for ${matched} loaded sample${matched === 1 ? '' : 's'}` +
     (unknown.length ? `; ${unknown.length} row${unknown.length === 1 ? '' : 's'} kept for files not loaded yet (${unknown.slice(0, 3).join(', ')}${unknown.length > 3 ? ', …' : ''}).` : '.') +
     (badUnits.length ? ` Depth unit "${badUnits[0]}" was not recognised, so those depths were read as ${depthUnit}: use mm, cm or m in the header.` : '');
@@ -1271,7 +1287,7 @@ function drawRel() {
   relPts = [];
   const font = (px, wt = 400) => `${wt} ${px}px "EB Garamond", Garamond, serif`, ink2 = css('--ink2');
   if (MODE === 'core') return drawProfile();
-  const xv = MODE === 'experiment' ? $('relX').value : '', numeric = !!xv;
+  const xv = '', numeric = false;   // plotting against conditions now lives in the experiment explorer
   $('relSortL').classList.toggle('hide', numeric); $('relLineL').classList.toggle('hide', !numeric); $('relFitL').classList.toggle('hide', !numeric);
   $('relNote').textContent = 'Large markers are sample values with their 95% confidence interval; small dots are individual locations' + (numeric ? '.' : ', spread sideways so they don\u2019t overlap.') + ' Hollow markers mean Li I 670.78 was not detected above noise in that sample.';
   const cal = activeCal(), M = samples.map(metric), refV = relRef(M);
@@ -1439,6 +1455,141 @@ function drawProfile() {
     relPts.push({ px: x, py: y, r: Object.assign({}, r, { x: r.d }), sub: 'mean of ' + r.per.length + ' locations' + (r.det ? '' : ' (Li not detected)'), v: r.v, col, big: true });
   });
 }
+
+/* ---------- experiment explorer: lithium against the conditions ---------- */
+const exOff = {};   // condition -> set of value keys switched off
+const exKey = (v) => isFinite(v) ? String(v) : '(blank)';
+const EX_RAMP_L = ['#cfe1f7', '#8fbaec', '#4f92e0', '#2a6fc4', '#173f78'], EX_RAMP_D = ['#1d3a61', '#2a5fa3', '#3f86dd', '#7fb1ee', '#cfe2fa'];
+function exRamp(t) {
+  const st = isDark() ? EX_RAMP_D : EX_RAMP_L; t = Math.max(0, Math.min(1, t)); const x = t * (st.length - 1), i = Math.min(st.length - 2, Math.floor(x)), f = x - i;
+  const h = (c) => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)), a = h(st[i]), b = h(st[i + 1]);
+  return `rgb(${a.map((v, k) => Math.round(v + (b[k] - v) * f)).join(',')})`;
+}
+let exHits = []; const exTouched = {};
+function exRows() {   // one row per sample: lithium (as shown in the table: relative % or calibrated) and its conditions
+  const cal = activeCal(), M = samples.map(metric), refV = relRef(M);
+  const conv = cal ? (v) => (v - cal.intercept) / cal.slope : (v) => v / refV * 100;
+  return { unit: cal ? cal.unit : '%', liName: cal ? `Li, ${cal.unit}` : 'Li relative to reference, %',
+    rows: samples.map((s, i) => ({ s, li: conv(M[i].v), lo: conv(M[i].v - M[i].ci), hi: conv(M[i].v + M[i].ci), det: !!(s.A.lines.Li670 && s.A.lines.Li670.detected), c: Object.fromEntries(vars.map(v => [v, getVal(s, v)])) })) };
+}
+function buildExp() {
+  const used = vars.filter(v => samples.some(s => isFinite(getVal(s, v))));
+  const fill = (id, opts, def) => { const el = $(id), prev = el.value; el.innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(''); el.value = exTouched[id] && opts.some(o => o[0] === prev) ? prev : def; };   // defaults follow the data until the user chooses
+  const conds = vars.map(v => [v, v]);
+  const xDef = (used.find(v => /^time/i.test(v)) || used[0] || 'li');
+  fill('exX', [...conds, ['li', 'lithium']], xDef);
+  fill('exY', [['li', 'lithium'], ...conds], 'li');
+  fill('exC', [['sample', 'sample'], ['li', 'lithium'], ...conds], used.find(v => v !== xDef) || 'sample');
+  fill('exG', [['others', 'every other condition'], ['none', 'nothing (no lines)'], ...conds], 'others');
+  // filters: one row of tick boxes per condition that has values
+  $('exFilters').innerHTML = used.map(v => {
+    const keys = [...new Set(samples.map(s => exKey(getVal(s, v))))].sort((a, b) => (a === '(blank)') - (b === '(blank)') || Number(a) - Number(b)), off = exOff[v] || new Set();
+    return `<div class="row" style="gap:4px 14px"><span class="small" style="min-width:8em">${esc(v)}</span>` + keys.map(k => `<label><input type="checkbox" data-fv="${esc(v)}" data-fk="${esc(k)}" ${off.has(k) ? '' : 'checked'}> ${esc(k)}</label>`).join('') +
+      `<button class="mini" data-fall="${esc(v)}">all</button><button class="mini" data-fnone="${esc(v)}">none</button></div>`;
+  }).join('') || '<p class="small">Enter conditions for the samples (in the panel that opens when you add files, or in the table below) to use this plot.</p>';
+}
+function drawExp() {
+  const canvas = $('pExp'); if (!canvas || MODE !== 'experiment') return;
+  buildExp();
+  const ctx = canvas.getContext('2d'), dpr = window.devicePixelRatio || 1, W = canvas.clientWidth, H = canvas.clientHeight; if (!W) return;
+  canvas.width = W * dpr; canvas.height = H * dpr; ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, W, H);
+  exHits = [];
+  const font = (px, wt = 400) => `${wt} ${px}px "EB Garamond", Garamond, serif`, ink2 = css('--ink2');
+  const xk = $('exX').value, yk = $('exY').value, ck = $('exC').value, gk = $('exG').value, { rows: all, unit, liName } = exRows();
+  const val = (r, k) => k === 'li' ? r.li : r.c[k], label = (k) => k === 'li' ? liName : k;
+  $('exHead').textContent = `${label(yk)} against ${label(xk)}` + (ck !== 'sample' ? `, coloured by ${ck === 'li' ? 'lithium' : ck}` : '');
+  const msg = (t) => { ctx.font = font(15); ctx.fillStyle = ink2; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(t, W / 2, H / 2); $('exLegend').innerHTML = ''; $('exNote').textContent = ''; };
+  if (!samples.length) return msg('No files loaded yet.');
+  const pass = (r) => vars.every(v => !(exOff[v] && exOff[v].has(exKey(r.c[v]))));
+  const kept = all.filter(pass), rows = kept.filter(r => isFinite(val(r, xk)) && isFinite(val(r, yk)));
+  if (!rows.length) return msg(kept.length ? `No selected sample has both ${label(xk)} and ${label(yk)}.` : 'Every sample is filtered out. Tick some values above.');
+  // colour
+  let colorOf, legend = '';
+  if (ck === 'sample') { colorOf = (r) => css('--s' + r.s.slot); }
+  else {
+    const cv = rows.map(r => val(r, ck)).filter(isFinite), uniq = [...new Set(cv)].sort((a, b) => a - b), lo = Math.min(...cv), hi = Math.max(...cv);
+    if (ck !== 'li' && uniq.length <= 8) {   // few distinct values: one distinct colour each
+      colorOf = (r) => isFinite(val(r, ck)) ? css('--s' + (uniq.indexOf(val(r, ck)) + 1)) : css('--s9');
+      legend = `<span>${esc(ck)}:</span>` + uniq.map((u, i) => `<span><span class="chip" style="background:var(--s${i + 1})"></span>${sig(u, 4)}</span>`).join('');
+    } else {                                  // many values, or lithium: one hue, light to dark
+      colorOf = (r) => isFinite(val(r, ck)) ? exRamp(hi > lo ? (val(r, ck) - lo) / (hi - lo) : 1) : css('--s9');
+      const st = isDark() ? EX_RAMP_D : EX_RAMP_L;
+      legend = cv.length ? `<span>${esc(label(ck))}:</span><span>${sig(lo, 3)}</span><span class="bar-grad" style="background:linear-gradient(90deg,${st.join(',')})"></span><span>${sig(hi, 3)}</span>` : '';
+    }
+    if (rows.some(r => !isFinite(val(r, ck)))) legend += `<span><span class="chip" style="background:var(--s9)"></span>no value</span>`;
+  }
+  $('exLegend').innerHTML = legend;
+  // ranges
+  const ext = (k, withErr) => { let a = Infinity, b = -Infinity; for (const r of rows) { const vs = k === 'li' && withErr ? [r.lo, r.hi, r.li] : [val(r, k)]; for (const v of vs) if (isFinite(v)) { a = Math.min(a, v); b = Math.max(b, v); } } if (k === 'li') a = Math.min(a, 0); const p = b > a ? (b - a) * 0.07 : Math.max(Math.abs(a) * 0.1, 1); return [k === 'li' && a === 0 ? 0 : a - p, b + p]; };
+  const [xa, xb] = ext(xk, true), [ya, yb] = ext(yk, true);
+  const P = { l: 76, r: 18, t: 14, b: 48 }, X = (v) => P.l + (v - xa) / (xb - xa) * (W - P.l - P.r), Y = (v) => H - P.b - (v - ya) / (yb - ya) * (H - P.t - P.b);
+  const step = (span, n) => { const r = span / n, p = 10 ** Math.floor(Math.log10(r)), m = r / p; return (m < 1.5 ? 1 : m < 3.5 ? 2 : m < 7.5 ? 5 : 10) * p; };
+  ctx.font = font(13.5); ctx.lineWidth = 1; ctx.fillStyle = ink2;
+  const sy = step(yb - ya, 5), sx = step(xb - xa, Math.max(3, Math.floor(W / 110)));
+  ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  for (let v = Math.ceil(ya / sy) * sy; v <= yb + 1e-12; v += sy) { ctx.strokeStyle = css('--rule2'); ctx.beginPath(); ctx.moveTo(P.l, Y(v)); ctx.lineTo(W - P.r, Y(v)); ctx.stroke(); ctx.fillText(sig(v, 4), P.l - 6, Y(v)); }
+  ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+  for (let v = Math.ceil(xa / sx) * sx; v <= xb + 1e-12; v += sx) { ctx.strokeStyle = css('--rule2'); ctx.beginPath(); ctx.moveTo(X(v), P.t); ctx.lineTo(X(v), H - P.b); ctx.stroke(); ctx.fillText(sig(v, 4), X(v), H - P.b + 6); }
+  ctx.strokeStyle = css('--rule'); ctx.beginPath(); ctx.moveTo(P.l, P.t); ctx.lineTo(P.l, H - P.b); ctx.lineTo(W - P.r, H - P.b); ctx.stroke();
+  ctx.fillText(label(xk), (P.l + W - P.r) / 2, H - 22);
+  ctx.save(); ctx.translate(12, (P.t + H - P.b) / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText(label(yk), 0, 0); ctx.restore();
+  // lines joining runs that share conditions
+  let nGroups = 0;
+  if (gk !== 'none') {
+    const keys = gk === 'others' ? vars.filter(v => v !== xk && v !== yk) : [gk], groups = new Map();
+    for (const r of rows) { const k = keys.map(v => exKey(r.c[v])).join('|'); (groups.get(k) || groups.set(k, []).get(k)).push(r); }
+    for (const g of groups.values()) {
+      if (g.length < 2) continue; nGroups++; g.sort((a, b) => val(a, xk) - val(b, xk));
+      const cols = new Set(g.map(colorOf)); ctx.strokeStyle = cols.size === 1 ? [...cols][0] : css('--ink3'); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.globalAlpha = cols.size === 1 ? 0.9 : 0.6;
+      ctx.beginPath(); g.forEach((r, i) => { const x = X(val(r, xk)), y = Y(val(r, yk)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  }
+  for (const r of rows) {
+    const x = X(val(r, xk)), y = Y(val(r, yk)), col = colorOf(r);
+    ctx.strokeStyle = css('--ink'); ctx.lineWidth = 1.2; ctx.beginPath();
+    if (yk === 'li' && isFinite(r.lo)) { ctx.moveTo(x, Y(r.lo)); ctx.lineTo(x, Y(r.hi)); ctx.moveTo(x - 4, Y(r.lo)); ctx.lineTo(x + 4, Y(r.lo)); ctx.moveTo(x - 4, Y(r.hi)); ctx.lineTo(x + 4, Y(r.hi)); }
+    if (xk === 'li' && isFinite(r.lo)) { ctx.moveTo(X(r.lo), y); ctx.lineTo(X(r.hi), y); }
+    ctx.stroke();
+    ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, y, 7, 0, 6.3);
+    if (r.det) { ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = col.startsWith('rgb') ? css('--ink3') : css('--panel'); if (col.startsWith('rgb')) ctx.lineWidth = 1; ctx.stroke(); }   // pale ramp colours get a thin outline
+    else { ctx.fillStyle = css('--panel'); ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.stroke(); }
+    exHits.push({ x, y, r, col });
+  }
+  const out = all.length - kept.length, noXY = kept.length - rows.length;
+  $('exNote').textContent = `${rows.length} of ${all.length} samples shown` + (out ? `; ${out} filtered out` : '') + (noXY ? `; ${noXY} lack a value on one of the axes` : '') + '.' +
+    (gk !== 'none' ? ` Lines join ${nGroups} group${nGroups === 1 ? '' : 's'} of runs that share ${gk === 'others' ? 'every other condition' : gk}, in order along the x-axis.` : '') +
+    ' Error bars on lithium are the 95% confidence interval; hollow markers mean lithium was not detected. Lithium is ' + (unit === '%' ? 'relative to the reference sample chosen above' : 'from the calibration chosen above') + '.';
+  canvas._unit = unit;
+}
+(() => {
+  const canvas = $('pExp'), tip = canvas.parentElement.querySelector('.tip');
+  canvas.addEventListener('pointermove', (e) => {
+    const rc = canvas.getBoundingClientRect(), px = e.clientX - rc.left, py = e.clientY - rc.top; let best = null, bd = 14;
+    for (const h of exHits) { const d = Math.hypot(h.x - px, h.y - py); if (d < bd) { best = h; bd = d; } }
+    if (!best) { tip.style.display = 'none'; return; }
+    const r = best.r, u = canvas._unit === '%' ? '%' : ' ' + canvas._unit;
+    tip.innerHTML = `<div><span class="chip" style="background:${best.col}"></span><strong>${esc(r.s.name)}</strong></div>` + vars.filter(v => isFinite(r.c[v])).map(v => `<div>${esc(v)}: ${sig(r.c[v], 4)}</div>`).join('') +
+      `<div>Li ${sig(r.li, 3)}${esc(u)} ± ${sig(r.hi - r.li, 2)}${r.det ? '' : ' (not detected)'}</div>`;
+    tip.style.display = 'block'; const tw = tip.offsetWidth;
+    tip.style.left = (canvas.offsetLeft + (best.x + 14 + tw > rc.width ? best.x - tw - 12 : best.x + 14)) + 'px'; tip.style.top = (canvas.offsetTop + Math.max(0, best.y - 20)) + 'px';
+  });
+  canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+  ['exX', 'exY', 'exC', 'exG'].forEach(id => $(id).addEventListener('change', () => { exTouched[id] = true; drawExp(); }));
+  $('exFilters').addEventListener('change', (e) => { const c = e.target.closest('[data-fv]'); if (!c) return; const set = exOff[c.dataset.fv] || (exOff[c.dataset.fv] = new Set()); c.checked ? set.delete(c.dataset.fk) : set.add(c.dataset.fk); drawExp(); });
+  $('exFilters').addEventListener('click', (e) => {
+    const a = e.target.closest('[data-fall]'), n = e.target.closest('[data-fnone]'); if (!a && !n) return;
+    const v = (a || n).dataset[a ? 'fall' : 'fnone']; exOff[v] = a ? new Set() : new Set(samples.map(s => exKey(getVal(s, v)))); drawExp();
+  });
+  $('exCsv').onclick = () => {
+    const { rows, liName } = exRows(), r6 = (v) => isFinite(v) ? Number(v.toPrecision(6)) : '';
+    save('experiment_table.csv', LIBS.toCsvRows([['sample', ...vars, liName, 'ci95_low', 'ci95_high', 'detected', 'shown'],
+      ...rows.map(r => [r.s.name, ...vars.map(v => r6(r.c[v])), r6(r.li), r6(r.lo), r6(r.hi), r.det ? 'yes' : 'no', vars.every(v => !(exOff[v] && exOff[v].has(exKey(r.c[v])))) ? 'yes' : 'no'])]));
+  };
+  window.addEventListener('resize', drawExp);
+  new MutationObserver(drawExp).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', drawExp);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(drawExp);
+})();
 
 /* ---------- lithium against another element ---------- */
 let scPts = [];
