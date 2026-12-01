@@ -228,12 +228,15 @@ td .nd{color:var(--ink3)} td .fl{color:var(--warn);font-weight:600}
       <label>Up <select id="exY"></select></label>
       <label>Colour by <select id="exC"></select></label>
       <label>Join runs that share <select id="exG"></select></label>
+      <label>Fit each series <select id="exFit"><option value="none">no fit</option><option value="best">best supported</option><option value="line">straight line (constant rate)</option><option value="exp">first-order (approach to a plateau)</option></select></label>
       <button class="mini" id="exCsv">Download this table (.csv)</button>
     </div>
     <div id="exFilters" style="display:flex;flex-direction:column;gap:4px"></div>
     <div class="plot wide"><h3 id="exHead">Lithium against the conditions</h3><canvas id="pExp" style="cursor:default;height:420px"></canvas><div class="tip"></div>
       <div class="legend" id="exLegend"></div></div>
     <p class="small" id="exNote"></p>
+    <div class="tablewrap hide" id="kinWrap"><table id="kinTable"></table></div>
+    <p class="small hide" id="kinNote">Each series is fitted three ways, weighting every point by its uncertainty: no change, a straight line, and a first-order approach to a plateau, value = plateau + (start − plateau) × e<sup>−k·t</sup>. The verdict says which the data support (lower AIC by at least 2). The range on k is a 95% interval found by trying every k and keeping those that fit almost as well as the best; "not pinned down" means a straight line, or a step, fits as well, so no rate can be quoted. A first-order fit needs at least four time points. Scatter beyond 1 means the points disagree by more than their error bars, usually run-to-run differences that the within-sample uncertainty does not capture: replicate runs are the remedy.</p>
   </section>
 
   <section>
@@ -1456,6 +1459,40 @@ function drawProfile() {
   });
 }
 
+/* ---------- kinetics: fits to each joined series ---------- */
+// Weighted least squares for y = a + b*g, with weights 1/s^2. Returns chi-squared and standard errors.
+function wls2(g, y, s) {
+  let S = 0, Sg = 0, Sy = 0, Sgg = 0, Sgy = 0; for (let i = 0; i < y.length; i++) { const w = 1 / (s[i] * s[i]); S += w; Sg += w * g[i]; Sy += w * y[i]; Sgg += w * g[i] * g[i]; Sgy += w * g[i] * y[i]; }
+  const D = S * Sgg - Sg * Sg; if (!(Math.abs(D) > 1e-300)) return null;
+  const a = (Sgg * Sy - Sg * Sgy) / D, b = (S * Sgy - Sg * Sy) / D;
+  let chi = 0; for (let i = 0; i < y.length; i++) chi += ((y[i] - a - b * g[i]) / s[i]) ** 2;
+  return { a, b, chi, sa: Math.sqrt(Sgg / D), sb: Math.sqrt(S / D) };
+}
+function kinFit(pts) {   // pts: {t, y, s}
+  const n = pts.length, t = pts.map(p => p.t), y = pts.map(p => p.y), s = pts.map(p => p.s > 0 && isFinite(p.s) ? p.s : 1), T = Math.max(...t) - Math.min(...t), t0 = Math.min(...t);
+  if (n < 3 || !(T > 0)) return null;
+  let S = 0, Sy = 0; for (let i = 0; i < n; i++) { S += 1 / s[i] ** 2; Sy += y[i] / s[i] ** 2; }
+  const mean = Sy / S, flat = { p: 1, y0: mean, chi: y.reduce((a, v, i) => a + ((v - mean) / s[i]) ** 2, 0), f: () => mean };
+  const L = wls2(t, y, s), line = L && { p: 2, a: L.a, b: L.b, sb: L.sb, chi: L.chi, f: (x) => L.a + L.b * x };
+  // first order: y = plateau + (start - plateau) * exp(-k (t - t0)). For a fixed k this is linear, so scan k.
+  let exp = null;
+  if (n >= 4 && new Set(t).size >= 4) {
+    const at = (k) => { const r = wls2(t.map(x => Math.exp(-k * (x - t0))), y, s); return r && { k, plateau: r.a, start: r.a + r.b, chi: r.chi }; };
+    const ks = []; for (let e = -2; e <= 2.0001; e += 0.02) ks.push(10 ** e / T);   // time constants from 100x the span down to 1/100 of it
+    const scan = ks.map(at).filter(Boolean); let best = scan.reduce((a, b) => b.chi < a.chi ? b : a);
+    const scale = Math.max(1, best.chi / (n - 3)), ok = scan.filter(r => r.chi <= best.chi + 3.84 * scale);   // 95% interval by profile, widened if the scatter exceeds the error bars
+    const lo = ok[0].k, hi = ok[ok.length - 1].k, openLo = lo <= ks[0] * 1.0001, openHi = hi >= ks[ks.length - 1] * 0.9999;
+    exp = Object.assign({ p: 3, lo, hi, openLo, openHi, bounded: !openLo && !openHi, f: (x) => best.plateau + (best.start - best.plateau) * Math.exp(-best.k * (x - t0)) }, best);
+  }
+  const aic = (m) => m ? m.chi + 2 * m.p : Infinity;
+  let verdict, pick;
+  if (aic(flat) <= Math.min(aic(line), aic(exp))) { verdict = 'no change detectable'; pick = 'flat'; }
+  else if (exp && exp.bounded && aic(exp) <= aic(line) - 2) { verdict = 'bends: first-order rate measurable'; pick = 'exp'; }
+  else if (aic(line) <= aic(flat) - 2 || (exp && aic(exp) <= aic(flat) - 2)) { verdict = exp && aic(exp) < aic(line) ? 'changes; bend suggested but rate not pinned down' : 'changes steadily; no bend detectable'; pick = 'line'; }
+  else { verdict = 'change not clearly separable from none'; pick = 'flat'; }
+  return { n, flat, line, exp, verdict, pick, t0, t1: Math.max(...t), redChi: line ? line.chi / Math.max(1, n - 2) : NaN };
+}
+
 /* ---------- experiment explorer: lithium against the conditions ---------- */
 const exOff = {};   // condition -> set of value keys switched off
 const exKey = (v) => isFinite(v) ? String(v) : '(blank)';
@@ -1534,16 +1571,40 @@ function drawExp() {
   ctx.fillText(label(xk), (P.l + W - P.r) / 2, H - 22);
   ctx.save(); ctx.translate(12, (P.t + H - P.b) / 2); ctx.rotate(-Math.PI / 2); ctx.textBaseline = 'middle'; ctx.fillText(label(yk), 0, 0); ctx.restore();
   // lines joining runs that share conditions
-  let nGroups = 0;
-  if (gk !== 'none') {
-    const keys = gk === 'others' ? vars.filter(v => v !== xk && v !== yk) : [gk], groups = new Map();
+  let nGroups = 0; const fitMode = $('exFit').value, kin = [];
+  {
+    const keys = gk === 'none' ? [] : gk === 'others' ? vars.filter(v => v !== xk && v !== yk) : [gk], groups = new Map();
     for (const r of rows) { const k = keys.map(v => exKey(r.c[v])).join('|'); (groups.get(k) || groups.set(k, []).get(k)).push(r); }
     for (const g of groups.values()) {
-      if (g.length < 2) continue; nGroups++; g.sort((a, b) => val(a, xk) - val(b, xk));
-      const cols = new Set(g.map(colorOf)); ctx.strokeStyle = cols.size === 1 ? [...cols][0] : css('--ink3'); ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.globalAlpha = cols.size === 1 ? 0.9 : 0.6;
-      ctx.beginPath(); g.forEach((r, i) => { const x = X(val(r, xk)), y = Y(val(r, yk)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); ctx.globalAlpha = 1;
+      if (g.length < 2) continue; g.sort((a, b) => val(a, xk) - val(b, xk));
+      const cols = new Set(g.map(colorOf)), col = cols.size === 1 ? [...cols][0] : css('--ink3');
+      if (gk !== 'none') {
+        nGroups++; ctx.strokeStyle = col; ctx.lineWidth = fitMode === 'none' ? 2 : 1; ctx.lineJoin = 'round'; ctx.globalAlpha = fitMode === 'none' ? (cols.size === 1 ? 0.9 : 0.6) : 0.45;
+        ctx.beginPath(); g.forEach((r, i) => { const x = X(val(r, xk)), y = Y(val(r, yk)); i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }); ctx.stroke(); ctx.globalAlpha = 1;
+      }
+      if (fitMode !== 'none') {
+        const f = kinFit(g.map(r => ({ t: val(r, xk), y: val(r, yk), s: yk === 'li' ? (r.hi - r.li) / 1.96 : 1 })));
+        const name = keys.length ? keys.map(v => `${v.replace(/\s*\(.*\)$/, '')} ${exKey(g[0].c[v])}`).join(', ') : 'all shown runs';
+        kin.push({ name, col, f });
+        const m = f && (fitMode === 'best' ? f[f.pick] : f[fitMode]);
+        if (m) { ctx.strokeStyle = col; ctx.lineWidth = 2.4; ctx.beginPath(); for (let i = 0; i <= 80; i++) { const x = f.t0 + (f.t1 - f.t0) * i / 80, y = m.f(x); i ? ctx.lineTo(X(x), Y(y)) : ctx.moveTo(X(x), Y(y)); } ctx.stroke(); }
+      }
     }
   }
+  // kinetics table
+  $('kinWrap').classList.toggle('hide', !kin.length); $('kinNote').classList.toggle('hide', !kin.length);
+  if (kin.length) {
+    const xu = (xk.match(/\(([^)]*)\)/) || [])[1] || 'unit of ' + xk, yu = yk === 'li' ? unit : '';
+    $('kinTable').innerHTML = `<thead><tr><th class="l">Series</th><th>points</th><th class="l">What the data support</th><th>constant rate<br>(${esc(yu || 'y')} per ${esc(xu.replace(/s$/, ''))})</th><th>k, first order<br>(per ${esc(xu.replace(/s$/, ''))})</th><th>half-time<br>(${esc(xu)})</th><th>start</th><th>plateau</th><th>scatter ÷<br>error bars</th></tr></thead><tbody>` +
+      kin.map(({ name, col, f }) => {
+        const chip = `<span class="chip" style="background:${col}"></span>`;
+        if (!f) return `<tr><td class="l nm">${chip}${esc(name)}</td><td colspan="8" class="l"><span class="nd">needs at least three different times</span></td></tr>`;
+        const e = f.exp, kTxt = !e ? '<span class="nd">needs 4+ times</span>' : e.bounded ? `${sig(e.k, 2)} <span class="pm">(${sig(e.lo, 2)} to ${sig(e.hi, 2)})</span>` : `<span class="nd">not pinned down${e.openLo && !e.openHi ? ': below ' + sig(e.hi, 2) : !e.openLo && e.openHi ? ': above ' + sig(e.lo, 2) : ''}</span>`;
+        return `<tr><td class="l nm">${chip}${esc(name)}</td><td>${f.n}</td><td class="l">${esc(f.verdict)}</td><td>${f.line ? `${sig(f.line.b, 3)} <span class="pm">± ${sig(1.96 * f.line.sb * Math.sqrt(Math.max(1, f.redChi)), 2)}</span>` : '–'}</td>
+          <td>${kTxt}</td><td>${e && e.bounded ? `${sig(Math.LN2 / e.k, 2)} <span class="pm">(${sig(Math.LN2 / e.hi, 2)} to ${sig(Math.LN2 / e.lo, 2)})</span>` : '–'}</td><td>${e && e.bounded ? sig(e.start, 3) : '–'}</td><td>${e && e.bounded ? sig(e.plateau, 3) : '–'}</td><td>${isFinite(f.redChi) ? sig(Math.sqrt(f.redChi), 2) : '–'}</td></tr>`;
+      }).join('') + '</tbody>';
+    drawExp._kin = kin.map(({ name, f }) => ({ name, f }));
+  } else drawExp._kin = [];
   for (const r of rows) {
     const x = X(val(r, xk)), y = Y(val(r, yk)), col = colorOf(r);
     ctx.strokeStyle = css('--ink'); ctx.lineWidth = 1.2; ctx.beginPath();
@@ -1574,6 +1635,7 @@ function drawExp() {
     tip.style.left = (canvas.offsetLeft + (best.x + 14 + tw > rc.width ? best.x - tw - 12 : best.x + 14)) + 'px'; tip.style.top = (canvas.offsetTop + Math.max(0, best.y - 20)) + 'px';
   });
   canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
+  $('exFit').addEventListener('change', drawExp);
   ['exX', 'exY', 'exC', 'exG'].forEach(id => $(id).addEventListener('change', () => { exTouched[id] = true; drawExp(); }));
   $('exFilters').addEventListener('change', (e) => { const c = e.target.closest('[data-fv]'); if (!c) return; const set = exOff[c.dataset.fv] || (exOff[c.dataset.fv] = new Set()); c.checked ? set.delete(c.dataset.fk) : set.add(c.dataset.fk); drawExp(); });
   $('exFilters').addEventListener('click', (e) => {
@@ -1582,8 +1644,10 @@ function drawExp() {
   });
   $('exCsv').onclick = () => {
     const { rows, liName } = exRows(), r6 = (v) => isFinite(v) ? Number(v.toPrecision(6)) : '';
+    const kin = (drawExp._kin || []).filter(k => k.f), kinRows = kin.length ? [[], ['series', 'points', 'supported', 'constant_rate', 'constant_rate_ci95', 'k_first_order', 'k_low', 'k_high', 'k_pinned_down', 'start', 'plateau', 'scatter_over_error_bars'],
+      ...kin.map(({ name, f }) => [name, f.n, f.verdict, r6(f.line && f.line.b), r6(f.line && 1.96 * f.line.sb * Math.sqrt(Math.max(1, f.redChi))), r6(f.exp && f.exp.k), r6(f.exp && f.exp.lo), r6(f.exp && f.exp.hi), f.exp ? (f.exp.bounded ? 'yes' : 'no') : '', r6(f.exp && f.exp.start), r6(f.exp && f.exp.plateau), r6(Math.sqrt(f.redChi))])] : [];
     save('experiment_table.csv', LIBS.toCsvRows([['sample', ...vars, liName, 'ci95_low', 'ci95_high', 'detected', 'shown'],
-      ...rows.map(r => [r.s.name, ...vars.map(v => r6(r.c[v])), r6(r.li), r6(r.lo), r6(r.hi), r.det ? 'yes' : 'no', vars.every(v => !(exOff[v] && exOff[v].has(exKey(r.c[v])))) ? 'yes' : 'no'])]));
+      ...rows.map(r => [r.s.name, ...vars.map(v => r6(r.c[v])), r6(r.li), r6(r.lo), r6(r.hi), r.det ? 'yes' : 'no', vars.every(v => !(exOff[v] && exOff[v].has(exKey(r.c[v])))) ? 'yes' : 'no']), ...kinRows]));
   };
   window.addEventListener('resize', drawExp);
   new MutationObserver(drawExp).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
